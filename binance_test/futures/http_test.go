@@ -1,10 +1,11 @@
+//go:build integration
+
 package spot_test
 
 import (
 	"context"
 	"fmt"
 	"os"
-	"strings"
 	"testing"
 	"time"
 
@@ -27,23 +28,15 @@ const (
 	ETHUSDT = "ETHUSDT"
 )
 
-func init() {
-	// 设置身份验证
-	file, err := os.ReadFile("./.env")
-	if err != nil {
-		panic(err)
-		return
+func TestMain(m *testing.M) {
+	key := os.Getenv("BINANCE_FUTURES_TEST_API_KEY")
+	secret := os.Getenv("BINANCE_FUTURES_TEST_SECRET_KEY")
+	if key == "" || secret == "" {
+		fmt.Fprintln(os.Stderr, "set Binance Futures testnet credentials before running integration tests")
+		os.Exit(1)
 	}
-	API_KEY := strings.TrimSpace(string(file))
-	PRIVATE_KEY_PATH := "./private.pem"
-	fmt.Println(API_KEY)
-	client = binance.NewRsaClient(API_KEY, PRIVATE_KEY_PATH, consts.REST_FAPI_TEST)
-	client = binance.NewClient(
-		"eb17c7e97c0651d9651679ff19810c74ebccf63ed2419a50a9d221e8e1759b60",
-		"33b1aba85d60f60e59b1a9fb93618c48f7e75b00522a986344b94c04f336de73",
-		consts.REST_FAPI_TEST,
-	)
-	client.Debug = true
+	client = binance.NewClient(key, secret, consts.REST_FAPI_TEST)
+	os.Exit(m.Run())
 }
 func TestPing(t *testing.T) {
 	res, err := general.NewPing(client).Call(context.Background())

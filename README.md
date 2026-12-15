@@ -1,117 +1,58 @@
-# coin-go
+# coin-go（币狗）
 
-## 中文名字: 币狗
-
-coin-go 是一个用 Go 语言编写的开源库，旨在封装各大加密货币交易所的 API，简化交易所 API 的调用。目前，coin-go
-支持币安（Binance），并计划扩展到更多交易所。
-
-## 特性
-
-- **API 封装**：提供对交易所的便捷接口，包括市场数据获取、账户管理、下单等功能。
-- **轻量且高效**：基于 Go 语言的高性能实现，适合开发需要高并发的应用程序。
-- **可扩展性**：为未来支持更多交易所做好准备，具备良好的扩展性设计。
-- **简单易用**：提供简单的调用方式，方便开发者快速集成到自己的项目中。
+coin-go 是一个面向 Go 开发者的交易所 API 封装库。仓库包含 Binance 现货 REST 和 WebSocket 客户端、部分合约 REST 接口，以及单独的 TronGrid 封装。项目不是 Binance 官方 SDK，也不提供交易策略。
 
 ## 安装
 
-要在项目中使用 coin-go，请确保已安装 Go 环境，并按照以下步骤操作：
-
-使用 `go get` 命令获取项目：
-
-```bash
+```sh
 go get github.com/sleep-go/coin-go
 ```
 
-演示代码
+## 快速开始：无密钥访问现货公共接口
 
 ```go
 package main
 
 import (
-	"fmt"
-	"testing"
-	"time"
+    "context"
+    "log"
+    "time"
 
-	"github.com/sleep-go/coin-go/binance"
-	"github.com/sleep-go/coin-go/binance/consts"
-	"github.com/sleep-go/coin-go/binance/spot/enums"
-	"github.com/sleep-go/coin-go/binance/spot/general"
-	"github.com/sleep-go/coin-go/binance/spot/market"
+    "github.com/sleep-go/coin-go/binance"
+    "github.com/sleep-go/coin-go/binance/spot/general"
 )
 
-func TestNewExchangeInfo(t *testing.T) {
-	client := binance.NewClient(
-		"vmPUZE6mv9SD5VNHk4HlWFsOr6aKE2zvsw0MuIgwCIPy6utIco14y7Ju91duEh8A",
-		"NhqPtmdSJYdKjVHjA7PZj4Mge3R5YNiP1e3UZjInClVN65XAbvqqM6A7H5fATj0j",
-		consts.REST_API,
-	)
-	client.Debug = true
-	response, err := general.NewExchangeInfo(client, []string{"ETHUSDT"}, nil).Call(context.Background())
-	if err != nil {
-		t.Fatal(err)
-		return
-	}
-	fmt.Println(response)
-}
+func main() {
+    ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+    defer cancel()
 
-func TestAggTrades(t *testing.T) {
-	res, err := market.NewAggTrades(client, "BTCUSDT", enums.Limit10).
-		SetStartTime(time.Now().UnixMilli() - 60*60*24*30*365*5).
-		SetEndTime(time.Now().UnixMilli()).
-		SetFromId(3031206).
-		Call(context.Background())
-	if err != nil {
-		t.Fatal(err.Error())
-		return
-	}
-	for _, r := range res {
-		fmt.Println(r)
-	}
+    client := binance.NewClient("", "")
+    if _, err := general.NewPing(client).Call(ctx); err != nil {
+        log.Fatal(err)
+    }
+    log.Println("Binance Spot API reachable")
 }
-
 ```
 
-# 目前支持的交易所
+公共市场数据不需要 API 密钥。私有接口所需凭据应从环境变量或密钥管理服务读取，不要写进代码、测试、日志或 Issue。示例不会下单。
 
-- **币安**：[Binance API 文档](https://developers.binance.com/docs/zh-CN)
+## 当前范围
 
-### 现货
+| 模块 | 仓库中已有的实现 |
+| --- | --- |
+| Binance 现货 REST | 公共行情、账户查询、交易请求 |
+| Binance 现货 WebSocket | 行情流、用户事件和部分 WebSocket API 请求 |
+| Binance 合约 REST | 部分公共行情、账户和交易请求；覆盖不完整 |
+| TronGrid | 部分账户、合约、资产与事件查询 |
 
-| 功能                          | 完成度 |
-|-----------------------------|-----|
-| (REST接口 通用接口)               | 完成  |
-| (REST接口 行情接口)               | 完成  |
-| (REST接口 账户接口)               | 完成  |
-| (Web Socket 行情接口)           | 完成  |
-| (WebSocket 账户接口)            | 完成  |
-| (Binance 的公共 WebSocket API) | 完成  |
+上表描述代码现状，不承诺覆盖全部接口或兼容所有线上变更。参考 [Binance 开发者文档](https://developers.binance.com/docs/zh-CN) 和 [Binance 模块说明](binance/README.md)。
 
-### 合约
+## 开发和贡献
 
-| 功能                          | 完成度 |
-|-----------------------------|-----|
-| (REST接口 通用接口)               | 未完成 |
-| (REST接口 行情接口)               | 未完成 |
-| (REST接口 账户接口)               | 未完成 |
-| (Web Socket 行情接口)           | 未完成 |
-| (WebSocket 账户接口)            | 未完成 |
-| (Binance 的公共 WebSocket API) | 未完成 |
+- `go test ./...` 运行默认离线测试，不需要交易所密钥。
+- 已有的在线集成测试默认不运行。仅在理解各测试的网络请求和账户影响后，使用 `-tags=integration` 选择要运行的用例，不要对生产账户整套运行。合约测试读取 `BINANCE_FUTURES_TEST_API_KEY` 和 `BINANCE_FUTURES_TEST_SECRET_KEY`。
+- 欢迎提交最小复现和 PR。请注明 Go 版本、涉及的接口和预期行为；不要附上真实凭据或账户数据。首次贡献可从增加离线回归用例开始。
 
-# 支持的功能
+## 许可证
 
-* 获取市场数据（如行情、深度、K线等）
-* 账户信息和资产余额查询
-* 下单、撤单等交易操作
-
-# 未来计划
-
-* 支持更多交易所，如火币、OKEx、Kraken 等。
-* 添加更多高级功能，如自动交易机器人、数据分析工具。
-
-# 贡献
-
-我们欢迎社区贡献，任何形式的反馈或建议都非常宝贵。请查看 贡献指南 以了解如何提交贡献。
-
-# 许可证
-
-本项目采用 MIT 许可证。
+[MIT](LICENSE)
