@@ -54,6 +54,7 @@ type Ticker struct {
 	FirstTradeID    int64  `json:"F"`
 	LastTradeID     int64  `json:"L"`
 	Trades          int64  `json:"n"`
+	Pair            string `json:"ps"`
 	SymbolType      int    `json:"st"`
 }
 
@@ -87,6 +88,8 @@ func (c Client) Ticker(ctx context.Context, symbol string, handle func(Ticker) e
 }
 
 // AllTickers receives a batch containing only tickers that changed.
+// After Binance's Futures consolidation, it may include USD-M and COIN-M
+// symbols together. SymbolType is 1 for USD-M and 2 for COIN-M.
 func (c Client) AllTickers(ctx context.Context, handle func([]Ticker) error) error {
 	return receive(ctx, c, "market", "!ticker@arr", handle)
 }
