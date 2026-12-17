@@ -22,11 +22,16 @@ the [COIN-M account](https://developers.binance.com/en/docs/catalog/core-trading
 and [user-data lifecycle](https://developers.binance.com/en/docs/catalog/core-trading-derivatives-trading-coin-m-futures/api/ws-api/user-data-streams) catalogs.
 It uses HMAC and a single connection without automatic retries. The separate
 `official/coinm.NewWS` adapter remains available for the upstream implementation.
-The native listen-key methods (REST or WS request API) do not themselves
-subscribe to private push events.
+Use `UserDataStreams{}.Receive(ctx, listenKey, handler)` with a key obtained
+through the REST or WS request API. This connects to the official
+[private COIN-M event stream](https://developers.binance.com/en/docs/products/derivatives-trading-coin-futures/user-data-streams)
+using `/ws/<listenKey>` and secure WebSocket outside loopback.
+Each event includes its type, timestamps and original private JSON. Unknown
+event types remain available. The caller keeps the key active and owns
+reconnection; `ErrListenKeyExpired` signals that a fresh key is needed.
 
 Validation: `go test ./binance/coinm/...` runs the 70-operation manifest route
-checks, independent REST wire samples, local public-stream fixtures and request/response checks for all 12 WS methods.
+checks, independent REST wire samples, local public/private stream fixtures and request/response checks for all 12 WS methods.
 The independent REST fixtures check unsigned, API-key-only and signed
 requests, exact decimal/identifier preservation, and no retry after a
 transmission failure response. These are offline; counts do not imply
