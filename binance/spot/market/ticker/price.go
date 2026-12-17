@@ -2,6 +2,7 @@ package ticker
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"strings"
@@ -78,8 +79,8 @@ func (t *priceRequest) SetSymbols(symbols []string) WsApiTickerPrice {
 func (t *priceRequest) Send(ctx context.Context) (*WsApiTickerPriceResponse, error) {
 	req := &binance.Request{Path: "ticker.price"}
 	if len(t.symbols) > 0 {
-		result := fmt.Sprintf(`["%s"]`, strings.Join(t.symbols, `","`))
-		req.SetParam("symbols", result)
+		result, _ := json.Marshal(t.symbols)
+		req.SetParam("symbols", string(result))
 	}
 	return binance.WsApiHandler[*WsApiTickerPriceResponse](ctx, t.Client, req)
 }

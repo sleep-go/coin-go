@@ -23,7 +23,8 @@ import (
 
 var LogLevel = os.Stderr
 
-// Client define API client
+// Client provides access to the Binance APIs. Configure its exported fields
+// before concurrent use, and do not copy a Client after first use.
 type Client struct {
 	APIKey         string
 	SecretKey      string
@@ -63,56 +64,55 @@ func NewClient(apiKey, secretKey string, baseURL ...string) *Client {
 		Logger:     log.New(LogLevel, prefix, log.LstdFlags),
 	}
 }
-func NewRsaClient(apiKey, privateKeyPath string, baseURL ...string) *Client {
-	api := consts.REST_API
-	if len(baseURL) > 0 {
-		api = baseURL[0]
-	}
-	prefix := "[INFO] "
-	switch LogLevel {
-	case os.Stderr:
-		prefix = "[ERROR] "
-	case os.Stdout:
-		prefix = "[INFO] "
-	}
-	// 加载 private key
+
+// NewRSAClient constructs a client using an RSA private key in a PEM file.
+// It returns an error if the file cannot be read or does not contain an RSA key.
+func NewRSAClient(apiKey, privateKeyPath string, baseURL ...string) (*Client, error) {
 	privateKey, err := loadRsaPrivateKey(privateKeyPath)
 	if err != nil {
-		panic(err)
+		return nil, fmt.Errorf("binance: load RSA private key: %w", err)
 	}
-	return &Client{
-		APIKey:     apiKey,
-		PrivateKey: privateKey,
-		BaseURL:    api,
-		HTTPClient: http.DefaultClient,
-		Logger:     log.New(LogLevel, prefix, log.LstdFlags),
-	}
+	return newSigningClient(apiKey, privateKey, baseURL...), nil
 }
-func NewED25519Client(apiKey, privateKeyPath string, baseURL ...string) *Client {
-	api := consts.REST_API
-	if len(baseURL) > 0 {
-		api = baseURL[0]
-	}
-	prefix := "[INFO] "
-	switch LogLevel {
-	case os.Stderr:
-		prefix = "[ERROR] "
-	case os.Stdout:
-		prefix = "[INFO] "
-	}
-	// 加载 private key
+
+// NewEd25519Client constructs a client using an Ed25519 private key in a PEM file.
+// It returns an error if the file cannot be read or does not contain an Ed25519 key.
+func NewEd25519Client(apiKey, privateKeyPath string, baseURL ...string) (*Client, error) {
 	privateKey, err := loadED25519PrivateKey(privateKeyPath)
+	if err != nil {
+		return nil, fmt.Errorf("binance: load Ed25519 private key: %w", err)
+	}
+	return newSigningClient(apiKey, privateKey, baseURL...), nil
+}
+
+func newSigningClient(apiKey string, privateKey crypto.Signer, baseURL ...string) *Client {
+	client := NewClient(apiKey, "", baseURL...)
+	client.PrivateKey = privateKey
+	return client
+}
+
+// NewRsaClient constructs an RSA client and panics on key-loading errors.
+//
+// Deprecated: use NewRSAClient to handle key-loading errors.
+func NewRsaClient(apiKey, privateKeyPath string, baseURL ...string) *Client {
+	client, err := NewRSAClient(apiKey, privateKeyPath, baseURL...)
 	if err != nil {
 		panic(err)
 	}
-	return &Client{
-		APIKey:     apiKey,
-		PrivateKey: privateKey,
-		BaseURL:    api,
-		HTTPClient: http.DefaultClient,
-		Logger:     log.New(LogLevel, prefix, log.LstdFlags),
-	}
+	return client
 }
+
+// NewED25519Client constructs an Ed25519 client and panics on key-loading errors.
+//
+// Deprecated: use NewEd25519Client to handle key-loading errors.
+func NewED25519Client(apiKey, privateKeyPath string, baseURL ...string) *Client {
+	client, err := NewEd25519Client(apiKey, privateKeyPath, baseURL...)
+	if err != nil {
+		panic(err)
+	}
+	return client
+}
+
 func (c *Client) request(ctx context.Context, r *Request) (*http.Request, error) {
 	// 每次请求独立生成签名，避免重试时将上次的签名计入待签名内容。
 	query := r.query

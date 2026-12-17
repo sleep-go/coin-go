@@ -51,7 +51,11 @@ func main() {
 
 上表描述代码现状，不承诺覆盖全部接口或兼容所有线上变更。参考 [Binance 开发者文档](https://developers.binance.com/docs/zh-CN) 和 [Binance 模块说明](binance/README.md)。
 
+RSA 或 Ed25519 密钥文件使用 `binance.NewRSAClient` 或 `binance.NewEd25519Client` 加载。这两个构造函数返回错误，不会因为缺少文件或格式不正确而中止进程。旧构造函数仍保留其原有调用方式。
+
 ## 开发和贡献
+
+- [SDK 设计评估与兼容演进路线](docs/sdk-design.md)
 
 - `go test ./...` 运行默认离线测试，不需要交易所密钥。
 - `go test -race ./...` 在支持 Go 竞态检测的环境中检查默认测试覆盖到的并发路径。

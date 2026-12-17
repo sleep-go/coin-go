@@ -62,7 +62,9 @@ func (c *Client) Serve(endpoint string, handler messageHandler, exception ErrorH
 	}
 	defer conn.Close()
 	conn.SetReadLimit(655350)
-	c.conn.Store(conn)
+	if !c.conn.CompareAndSwap(nil, conn) {
+		return errors.New("websocket: stream client already serving a connection")
+	}
 	defer c.conn.CompareAndSwap(conn, nil)
 
 	stopCh := make(chan os.Signal, 1)
@@ -78,15 +80,21 @@ func (c *Client) Serve(endpoint string, handler messageHandler, exception ErrorH
 		return err
 	}
 	done := make(chan struct{})
+	defer func() {
+		if done != nil {
+			close(done)
+		}
+	}()
 	stopped := make(chan error, 1)
-	go func() {
+	go func(done <-chan struct{}) {
 		stopped <- streamHeartbeat(conn, timeout/2, done, stopCh)
 		conn.Close()
-	}()
+	}(done)
 	for {
 		mt, message, err := conn.ReadMessage()
 		if err != nil {
 			close(done)
+			done = nil
 			if writeErr := <-stopped; writeErr != nil && !errors.Is(writeErr, net.ErrClosed) && !errors.Is(writeErr, websocket.ErrCloseSent) {
 				if exception != nil {
 					exception(websocket.CloseMessage, writeErr)
