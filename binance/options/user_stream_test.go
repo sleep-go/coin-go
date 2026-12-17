@@ -164,3 +164,16 @@ func TestOptionsListenKeyContract(t *testing.T) {
 		t.Error("unexpected listen-key lifecycle")
 	}
 }
+
+func TestOptionsExpiryStringTimestamp(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	socket := localPrivate(t, func(c *websocket.Conn) {
+		c.WriteMessage(websocket.TextMessage, []byte(`{"e":"listenKeyExpired","E":"1700000000001","listenKey":"`+optKey+`"}`))
+	})
+	var got options.UserEvent
+	err := socket.Receive(ctx, optKey, func(e options.UserEvent) error { got = e; return nil })
+	if !errors.Is(err, options.ErrListenKeyExpired) || got.EventTime != 1700000000001 || got.Raw != nil {
+		t.Fatalf("expected redacted expiry with string timestamp: %v", err)
+	}
+}

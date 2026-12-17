@@ -108,7 +108,25 @@ func decodeUserEvent(raw json.RawMessage, key string) (UserEvent, error) {
 		return UserEvent{}, invalid
 	}
 	for tag, dst := range map[string]*int64{"E": &event.EventTime, "T": &event.TransactionTime} {
-		if value, ok := fields[tag]; ok && json.Unmarshal(value, dst) != nil {
+		value, ok := fields[tag]
+		if !ok {
+			continue
+		}
+		// Binance's pinned Options ListenKeyExpired model declares E as
+		// a string, unlike the integer timestamp in business events.
+		if tag == "E" && event.Type == UserEventListenKeyExpired && len(value) > 0 && value[0] == '"' {
+			var n json.Number
+			if json.Unmarshal(value, &n) != nil {
+				return UserEvent{}, invalid
+			}
+			v, err := n.Int64()
+			if err != nil {
+				return UserEvent{}, invalid
+			}
+			*dst = v
+			continue
+		}
+		if json.Unmarshal(value, dst) != nil {
 			return UserEvent{}, invalid
 		}
 	}
