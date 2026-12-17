@@ -1,581 +1,99 @@
 //go:build integration
 
-package spot_test
+package futures_test
 
 import (
 	"context"
-	"fmt"
+	"net/http"
 	"os"
 	"testing"
 	"time"
 
 	"github.com/sleep-go/coin-go/binance"
-	"github.com/sleep-go/coin-go/binance/consts"
 	"github.com/sleep-go/coin-go/binance/futures/account"
 	"github.com/sleep-go/coin-go/binance/futures/enums"
 	"github.com/sleep-go/coin-go/binance/futures/general"
 	"github.com/sleep-go/coin-go/binance/futures/market"
-	"github.com/sleep-go/coin-go/binance/futures/market/data"
-	"github.com/sleep-go/coin-go/binance/futures/market/ticker"
-	"github.com/sleep-go/coin-go/binance/futures/trading"
-	"github.com/spf13/cast"
 )
 
-var client *binance.Client
+// The explicit opt-in never permits choosing a different host or enabling writes.
+// https://developers.binance.com/en/docs/products/derivatives-trading-usds-futures/general-info
+const demoFuturesURL = "https://demo-fapi.binance.com"
 
-const (
-	BTCUSDT = "BTCUSDT"
-	ETHUSDT = "ETHUSDT"
-)
+type demoReadOnlyTransport struct{}
 
-func TestMain(m *testing.M) {
-	key := os.Getenv("BINANCE_FUTURES_TEST_API_KEY")
-	secret := os.Getenv("BINANCE_FUTURES_TEST_SECRET_KEY")
+func (demoReadOnlyTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	if r.Method != http.MethodGet || r.URL.Scheme != "https" || r.URL.Host != "demo-fapi.binance.com" {
+		return nil, errUnsafeDemoRequest
+	}
+	switch r.URL.Path {
+	case "/fapi/v1/time", "/fapi/v1/depth", "/fapi/v3/account":
+		return http.DefaultTransport.RoundTrip(r)
+	default:
+		return nil, errUnsafeDemoRequest
+	}
+}
+
+type unsafeDemoRequest struct{}
+
+func (unsafeDemoRequest) Error() string {
+	return "USD-M integration suite only permits read-only demo endpoints"
+}
+
+var errUnsafeDemoRequest error = unsafeDemoRequest{}
+
+func demoClient(t *testing.T, apiKey, secret string) *binance.Client {
+	t.Helper()
+	if os.Getenv("BINANCE_FUTURES_DEMO_SMOKE") != "1" {
+		t.Skip("set BINANCE_FUTURES_DEMO_SMOKE=1 to test read-only demo API")
+	}
+	c := binance.NewClient(apiKey, secret, demoFuturesURL)
+	c.HTTPClient = &http.Client{
+		Timeout:       8 * time.Second,
+		Transport:     demoReadOnlyTransport{},
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+	return c
+}
+
+func TestDemoMarketData(t *testing.T) {
+	c := demoClient(t, "", "")
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if got, err := general.NewTime(c).Call(ctx); err != nil || got.ServerTime <= 0 {
+		t.Fatalf("invalid server time: %v", err)
+	}
+	if got, err := market.NewDepth(c, "BTCUSDT", enums.Limit5).Call(ctx); err != nil || got.LastUpdateId <= 0 {
+		t.Fatalf("invalid depth metadata: %v", err)
+	}
+}
+
+func TestDemoAccountRead(t *testing.T) {
+	key, secret := os.Getenv("BINANCE_FUTURES_TEST_API_KEY"), os.Getenv("BINANCE_FUTURES_TEST_SECRET_KEY")
 	if key == "" || secret == "" {
-		fmt.Fprintln(os.Stderr, "set Binance Futures testnet credentials before running integration tests")
-		os.Exit(1)
+		t.Skip("requires demo-only USD-M credentials")
 	}
-	client = binance.NewClient(key, secret, consts.REST_FAPI_TEST)
-	os.Exit(m.Run())
-}
-func TestPing(t *testing.T) {
-	res, err := general.NewPing(client).Call(context.Background())
-	if err != nil {
-		t.Fatal(err)
+	c := demoClient(t, key, secret)
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+	if got, err := account.GetAccountV3(ctx, c); err != nil || got.TotalWalletBalance == "" {
+		t.Fatalf("invalid account response: %v", err)
 	}
-	fmt.Println(res)
-}
-func TestTime(t *testing.T) {
-	res, err := general.NewTime(client).Call(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	fmt.Println(res)
-}
-func TestNewExchangeInfo(t *testing.T) {
-	response, err := general.NewExchangeInfo(client).
-		Call(context.Background())
-	if err != nil {
-		t.Fatal(err)
-		return
-	}
-	fmt.Println(len(response.Symbols))
-	fmt.Printf("%+v\n", response)
-}
-func TestDepth(t *testing.T) {
-	res, err := market.NewDepth(client, ETHUSDT, enums.Limit20).Call(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	fmt.Println(res.Asks)
-	fmt.Println(len(res.Asks))
-	fmt.Println(len(res.Bids))
-	fmt.Println(res.LastUpdateId)
-}
-func TestTrades(t *testing.T) {
-	res, err := market.NewTrades(client, BTCUSDT, enums.Limit20).Call(context.Background())
-	if err != nil {
-		fmt.Println(res)
-		t.Fatal(err)
-	}
-	for _, v := range res {
-		fmt.Printf("%+v\n", v)
-	}
-}
-func TestHistoryTrades(t *testing.T) {
-	res, err := market.NewHistoryTrades(client, BTCUSDT, 1).
-		SetFromId(290414224).
-		Call(context.Background())
-	if err != nil {
-		t.Fatal(err.Error())
-		return
-	}
-	for _, r := range res {
-		fmt.Printf("%+v\n", r)
-	}
-}
-func TestAggTrades(t *testing.T) {
-	res, err := market.NewAggTrades(client, BTCUSDT, enums.Limit20).
-		SetStartTime(time.Now().UnixMilli() - 60*60*24*30*365*5).
-		SetEndTime(time.Now().UnixMilli()).
-		//SetFromId(3031206).
-		Call(context.Background())
-	if err != nil {
-		t.Fatal(err.Error())
-		return
-	}
-	for _, r := range res {
-		fmt.Printf("%+v\n", r)
-	}
-}
-func TestKlines(t *testing.T) {
-	k := market.NewKlines(client, BTCUSDT, enums.Limit100).
-		SetInterval(enums.KlineIntervalType1M).
-		SetStartTime(time.Now().UnixMilli() - 60*60*24*30*365*5).
-		SetEndTime(time.Now().UnixMilli()).
-		SetTimeZone("0")
-	res, err := k.Call(context.Background())
-	if err != nil {
-		t.Fatal(err)
-		return
-	}
-	for i, r := range res {
-		fmt.Print(time.UnixMilli(cast.ToInt64(r[0])).Format(time.DateTime), "开盘时间 ") // 开盘时间
-		fmt.Print(r[1], " ", res[i][1], "开盘价 ")                                      // 开盘价
-		fmt.Print(r[2], " ", res[i][2], "最高价 ")                                      // 最高价
-		fmt.Print(r[3], " ", res[i][3], "最低价 ")                                      // 最低价
-		fmt.Print(r[4], " ", res[i][4], "收盘价 ")                                      // 收盘价(当前K线未结束的即为最新价)
-		fmt.Print(r[5], "成交量 ")                                                      // 成交量
-		fmt.Print(time.UnixMilli(cast.ToInt64(r[6])), "收盘时间 ")                       // 收盘时间
-		fmt.Print(r[7], "成交额 ")                                                      // 成交额
-		fmt.Print(r[8], "成交笔数 ")                                                     // 成交笔数
-		fmt.Print(r[9], "主动买入成交量 ")                                                  // 主动买入成交量
-		fmt.Print(r[10], "主动买入成交额 ")                                                 // 主动买入成交额
-		fmt.Println(r[11])                                                           // 请忽略该参数
-	}
-}
-func TestContinuousKlines(t *testing.T) {
-	res, err := market.NewKlines(client, BTCUSDT, enums.Limit100).
-		SetContractType(enums.ContractTypePerpetual).
-		SetInterval(enums.KlineIntervalType1M).
-		SetStartTime(time.Now().UnixMilli() - 60*60*24*30*365*5).
-		SetEndTime(time.Now().UnixMilli()).
-		SetTimeZone("0").
-		CallMarkPriceKlines(context.Background())
-	if err != nil {
-		t.Fatal(err)
-		return
-	}
-	for _, v := range res {
-		fmt.Printf("%+v\n", v)
-	}
-}
-func TestCallIndexPriceKlines(t *testing.T) {
-	res, err := market.NewKlines(client, BTCUSDT, enums.Limit100).
-		SetContractType(enums.ContractTypePerpetual).
-		SetInterval(enums.KlineIntervalType1M).
-		SetStartTime(time.Now().UnixMilli() - 60*60*24*30*365*5).
-		SetEndTime(time.Now().UnixMilli()).
-		SetTimeZone("0").
-		CallIndexPriceKlines(context.Background())
-	if err != nil {
-		t.Fatal(err)
-		return
-	}
-	for _, r := range res {
-		fmt.Print("开盘时间:", time.UnixMilli(cast.ToInt64(r[0])).Format(time.DateTime), " ") // 开盘时间
-		fmt.Print("开盘价:", r[1], " ")                                                      // 开盘价
-		fmt.Print("最高价:", r[2], " ")                                                      // 最高价
-		fmt.Print("最低价:", r[3], " ")                                                      // 最低价
-		fmt.Print("收盘价:", r[4], " ")                                                      // 收盘价(当前K线未结束的即为最新价)
-		fmt.Print("成交量:", r[5], " ")                                                      // 成交量
-		fmt.Print("收盘时间:", time.UnixMilli(cast.ToInt64(r[6])), " ")                       // 收盘时间
-		fmt.Print("成交额:", r[7], " ")                                                      // 成交额
-		fmt.Print("成交笔数:", r[8], " ")                                                     // 成交笔数
-		fmt.Print("主动买入成交量:", r[9], " ")                                                  // 主动买入成交量
-		fmt.Print("主动买入成交额:", r[10], " ")                                                 // 主动买入成交额
-		fmt.Println(r[11])                                                                // 请忽略该参数
-	}
-}
-func TestCallMarkPriceKlines(t *testing.T) {
-	res, err := market.NewKlines(client, BTCUSDT, enums.Limit100).
-		SetContractType(enums.ContractTypePerpetual).
-		SetInterval(enums.KlineIntervalType1M).
-		SetStartTime(time.Now().UnixMilli() - 60*60*24*30*365*5).
-		SetEndTime(time.Now().UnixMilli()).
-		SetTimeZone("0").
-		CallIndexPriceKlines(context.Background())
-	if err != nil {
-		t.Fatal(err)
-		return
-	}
-	for _, r := range res {
-		fmt.Print("开盘时间:", time.UnixMilli(cast.ToInt64(r[0])).Format(time.DateTime), " ") // 开盘时间
-		fmt.Print("开盘价:", r[1], " ")                                                      // 开盘价
-		fmt.Print("最高价:", r[2], " ")                                                      // 最高价
-		fmt.Print("最低价:", r[3], " ")                                                      // 最低价
-		fmt.Print("收盘价:", r[4], " ")                                                      // 收盘价(当前K线未结束的即为最新价)
-		fmt.Print("成交量:", r[5], " ")                                                      // 成交量
-		fmt.Print("收盘时间:", time.UnixMilli(cast.ToInt64(r[6])), " ")                       // 收盘时间
-		fmt.Print("成交额:", r[7], " ")                                                      // 成交额
-		fmt.Print("成交笔数:", r[8], " ")                                                     // 成交笔数
-		fmt.Print("主动买入成交量:", r[9], " ")                                                  // 主动买入成交量
-		fmt.Print("主动买入成交额:", r[10], " ")                                                 // 主动买入成交额
-		fmt.Println(r[11])                                                                // 请忽略该参数
-	}
-}
-func TestCallPremiumIndexKlines(t *testing.T) {
-	res, err := market.NewKlines(client, BTCUSDT, enums.Limit100).
-		SetContractType(enums.ContractTypePerpetual).
-		SetInterval(enums.KlineIntervalType1M).
-		SetStartTime(time.Now().UnixMilli() - 60*60*24*30*365*5).
-		SetEndTime(time.Now().UnixMilli()).
-		SetTimeZone("0").
-		CallPremiumIndexKlines(context.Background())
-	if err != nil {
-		t.Fatal(err)
-		return
-	}
-	for _, r := range res {
-		fmt.Print("开盘时间:", time.UnixMilli(cast.ToInt64(r[0])).Format(time.DateTime), " ") // 开盘时间
-		fmt.Print("开盘价:", r[1], " ")                                                      // 开盘价
-		fmt.Print("最高价:", r[2], " ")                                                      // 最高价
-		fmt.Print("最低价:", r[3], " ")                                                      // 最低价
-		fmt.Print("收盘价:", r[4], " ")                                                      // 收盘价(当前K线未结束的即为最新价)
-		fmt.Print("成交量:", r[5], " ")                                                      // 成交量
-		fmt.Print("收盘时间:", time.UnixMilli(cast.ToInt64(r[6])), " ")                       // 收盘时间
-		fmt.Print("成交额:", r[7], " ")                                                      // 成交额
-		fmt.Print("成交笔数:", r[8], " ")                                                     // 成交笔数
-		fmt.Print("主动买入成交量:", r[9], " ")                                                  // 主动买入成交量
-		fmt.Print("主动买入成交额:", r[10], " ")                                                 // 主动买入成交额
-		fmt.Println(r[11])                                                                // 请忽略该参数
-	}
-}
-func TestCallPremiumIndex(t *testing.T) {
-	resp, err := market.NewPremiumIndex(client).
-		Call(context.Background(), BTCUSDT)
-	if err != nil {
-		t.Fatal(err)
-		return
-	}
-	fmt.Println(resp)
-	res, err := market.NewPremiumIndex(client).
-		CallAll(context.Background())
-	if err != nil {
-		t.Fatal(err)
-		return
-	}
-	for _, v := range res {
-		fmt.Printf("%+v\n", v)
-	}
-}
-func TestCallFundingRate(t *testing.T) {
-	res, err := market.NewFundingRate(client).
-		Call(context.Background(), ETHUSDT)
-	if err != nil {
-		t.Fatal(err)
-		return
-	}
-	for _, v := range res {
-		fmt.Printf("%+v\n", v)
-	}
-}
-func TestCallFundingInfo(t *testing.T) {
-	client.BaseURL = consts.REST_FAPI
-	res, err := market.NewFundingInfo(client).Call(context.Background())
-	if err != nil {
-		t.Fatal(err)
-		return
-	}
-	for _, v := range res {
-		fmt.Printf("%+v\n", v)
-	}
-}
-func TestHr24(t *testing.T) {
-	res, err := ticker.NewHr24(client, ETHUSDT).Call(context.Background())
-	if err != nil {
-		t.Fatal(err.Error())
-		return
-	}
-	fmt.Println(res)
-	ress, err := ticker.NewHr24(client, ETHUSDT).CallAll(context.Background())
-	if err != nil {
-		t.Fatal(err.Error())
-		return
-	}
-	for _, v := range ress {
-		fmt.Printf("%+v\n", v)
-	}
-}
-func TestNewPrice(t *testing.T) {
-	res, err := ticker.NewPrice(client).CallAllV2(context.Background())
-	if err != nil {
-		t.Fatal(err)
-		return
-	}
-	for _, v := range res {
-		fmt.Println(v)
-	}
-	resp, err := ticker.NewPrice(client).CallV2(context.Background(), ETHUSDT)
-	if err != nil {
-		t.Fatal(err)
-		return
-	}
-	fmt.Println(resp)
-}
-func TestBookTicker(t *testing.T) {
-	res, err := ticker.NewBookTicker(client).Call(context.Background(), ETHUSDT)
-	if err != nil {
-		t.Fatal(err.Error())
-		return
-	}
-	fmt.Printf("%+v\n", res)
-	resp, err := ticker.NewBookTicker(client).CallAll(context.Background())
-	if err != nil {
-		t.Fatal(err.Error())
-		return
-	}
-	for _, v := range resp {
-		fmt.Println(v)
-	}
-}
-func TestDeliveryPrice(t *testing.T) {
-	client.BaseURL = consts.REST_FAPI
-	res, err := data.NewDeliveryPrice(client, ETHUSDT).Call(context.Background())
-	if err != nil {
-		t.Fatal(err)
-		return
-	}
-	for _, v := range res {
-		fmt.Printf("%+v\n", v)
-	}
-}
-func TestOpenInterest(t *testing.T) {
-	res, err := market.NewOpenInterest(client).Call(context.Background(), ETHUSDT)
-	if err != nil {
-		t.Fatal(err)
-	}
-	fmt.Println(res)
-}
-func TestOpenInterestHist(t *testing.T) {
-	client.BaseURL = consts.REST_FAPI
-	res, err := data.NewOpenInterestHist(client).
-		SetPeriod(enums.KlineIntervalType5m).
-		SetLimit(enums.Limit5).
-		Call(context.Background(), ETHUSDT)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, v := range res {
-		fmt.Printf("%+v\n", v)
-	}
-}
-func TestTopLongShortPositionRatio(t *testing.T) {
-	client.BaseURL = consts.REST_FAPI
-	res, err := data.NewTopLongShortPositionRatio(client).
-		SetPeriod(enums.KlineIntervalType5m).
-		SetLimit(enums.Limit5).
-		Call(context.Background(), ETHUSDT)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, v := range res {
-		fmt.Printf("%+v\n", v)
-	}
-}
-func TestTopLongShortAccountRatio(t *testing.T) {
-	client.BaseURL = consts.REST_FAPI
-	res, err := data.NewTopLongShortAccountRatio(client).
-		SetPeriod(enums.KlineIntervalType5m).
-		SetLimit(enums.Limit5).
-		Call(context.Background(), ETHUSDT)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, v := range res {
-		fmt.Printf("%+v\n", v)
-	}
-}
-func TestGlobalLongShortAccountRatio(t *testing.T) {
-	client.BaseURL = consts.REST_FAPI
-	res, err := data.NewGlobalLongShortAccountRatio(client).
-		SetPeriod(enums.KlineIntervalType5m).
-		SetLimit(enums.Limit5).
-		Call(context.Background(), ETHUSDT)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, v := range res {
-		fmt.Printf("%+v\n", v)
-	}
-}
-func TestTakerLongShortRatio(t *testing.T) {
-	client.BaseURL = consts.REST_FAPI
-	res, err := data.NewTakerLongShortRatio(client).
-		SetPeriod(enums.KlineIntervalType5m).
-		SetLimit(enums.Limit5).
-		Call(context.Background(), ETHUSDT)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, v := range res {
-		fmt.Printf("%+v\n", v)
-	}
-}
-func TestIndexInfo(t *testing.T) {
-	res, err := market.NewIndexInfo(client, "DEFIUSDT").Call(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	fmt.Printf("%+v\n", res)
-}
-func TestAssetIndex(t *testing.T) {
-	resp, err := market.NewAssetIndex(client).Call(context.Background(), "BTCUSD")
-	if err != nil {
-		t.Fatal(err)
-	}
-	fmt.Printf("%+v\n", resp)
-	res, err := market.NewAssetIndex(client).CallAll(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, v := range res {
-		fmt.Printf("%+v\n", v)
-	}
-
-}
-func TestConstituents(t *testing.T) {
-	resp, err := market.NewConstituents(client).Call(context.Background(), ETHUSDT)
-	if err != nil {
-		t.Fatal(err)
-	}
-	fmt.Printf("%+v\n", resp)
-}
-func TestCreateOrder(t *testing.T) {
-	res, err := trading.NewOrder(client, BTCUSDT).
-		SetSide(enums.SideTypeSell).
-		SetType(enums.OrderTypeMarket).
-		SetQuantity("0.01").
-		Call(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	fmt.Printf("%+v\n", res)
-}
-func TestBatchOrder(t *testing.T) {
-	var quantity = "0.01"
-	var requests = []*trading.CreateOrderRequest{
-		{
-			Symbol:   BTCUSDT,
-			Side:     enums.SideTypeSell,
-			Type:     enums.OrderTypeMarket,
-			Quantity: &quantity,
-		},
-		{
-			Symbol:   ETHUSDT,
-			Side:     enums.SideTypeSell,
-			Type:     enums.OrderTypeMarket,
-			Quantity: &quantity,
-		},
-	}
-	res, err := trading.NewOrder(client, BTCUSDT).
-		CallBatch(context.Background(), requests)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, v := range res {
-		fmt.Printf("%+v\n", v)
-	}
-}
-func TestCreateOrderTest(t *testing.T) {
-	res, err := trading.NewOrder(client, BTCUSDT).
-		SetSide(enums.SideTypeSell).
-		SetType(enums.OrderTypeMarket).
-		SetQuantity("0.01").
-		CallTest(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	fmt.Printf("%+v\n", res)
-}
-func TestUpdateOrder(t *testing.T) {
-	res, err := trading.NewUpdateOrder(client, BTCUSDT).
-		SetOrderId(4067841292).
-		SetQuantity("0.005").
-		SetSide(enums.SideTypeSell).
-		SetPrice("97976.2").Call(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	fmt.Printf("%+v\n", res)
-}
-func TestUpdateBatchOrder(t *testing.T) {
-	var quantity = "0.01"
-	var price = "96980"
-	var orderId = int64(4067841292)
-	var orderId1 = int64(4067841293)
-	var requests = []*trading.UpdateOrderRequest{
-		{
-			Symbol:   BTCUSDT,
-			Side:     enums.SideTypeSell,
-			Quantity: &quantity,
-			Price:    &price,
-			OrderId:  &orderId,
-		},
-		{
-			Symbol:   ETHUSDT,
-			Side:     enums.SideTypeSell,
-			Quantity: &quantity,
-			Price:    &price,
-			OrderId:  &orderId1,
-		},
-	}
-	res, err := trading.NewUpdateOrder(client, BTCUSDT).
-		CallBatch(context.Background(), requests)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, v := range res {
-		fmt.Printf("%+v\n", v)
-	}
-}
-func TestOrderAmendment(t *testing.T) {
-	res, err := account.NewOrderAmendment(client, enums.Limit20).
-		SetSymbol(BTCUSDT).
-		SetOrderId(4067841292).
-		Call(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	fmt.Printf("%+v\n", res)
-}
-func TestDeleteOrder(t *testing.T) {
-	res, err := trading.NewDeleteOrder(client, BTCUSDT).SetOrderId(4067841292).Call(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	fmt.Printf("%+v\n", res)
-}
-func TestBatchDeleteOrder(t *testing.T) {
-	res, err := trading.NewDeleteOrder(client, BTCUSDT).CallBatch(context.Background(), []int64{4067841292})
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, v := range res {
-		fmt.Printf("%+v\n", v)
-	}
-}
-func TestCallAllOpenOrders(t *testing.T) {
-	res, err := trading.NewDeleteOrder(client, BTCUSDT).SetSymbol(BTCUSDT).CallAllOpenOrders(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	fmt.Println(res)
 }
 
-func TestCallCountdownCancelAll(t *testing.T) {
-	res, err := trading.NewCancelOrder(client, BTCUSDT).CallCountdownCancelAll(context.Background(), 100)
-	if err != nil {
-		t.Fatal(err)
-	}
-	fmt.Println(res)
-}
-func TestQueryOrder(t *testing.T) {
-	res, err := trading.NewQueryOrder(client, BTCUSDT).
-		SetOrderId(4067841292).
-		Call(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	fmt.Printf("%+v\n", res)
-}
-
-func TestAllOrders(t *testing.T) {
-	response, err := account.NewAllOrders(client, BTCUSDT, enums.Limit20).Call(context.Background())
-	if err != nil {
-		panic(err)
-	}
-	for _, v := range response {
-		fmt.Printf("%+v\n", v)
+func TestDemoGuardRejectsUnsafeRequests(t *testing.T) {
+	for _, input := range []struct{ method, url string }{
+		{"GET", "https://fapi.binance.com/fapi/v1/time"},
+		{"POST", demoFuturesURL + "/fapi/v1/order"},
+		{"GET", demoFuturesURL + "/fapi/v1/order"},
+		{"GET", "http://demo-fapi.binance.com/fapi/v1/time"},
+	} {
+		req, err := http.NewRequest(input.method, input.url, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := (demoReadOnlyTransport{}).RoundTrip(req); err != errUnsafeDemoRequest {
+			t.Errorf("guard did not reject %s %s: %v", input.method, input.url, err)
+		}
 	}
 }
