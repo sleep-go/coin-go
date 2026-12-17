@@ -56,6 +56,11 @@ type OTOCO interface {
 }
 
 type otocoRequest struct {
+	workingQuoteNotionalLimit string
+	workingPeg                OrderListPeg
+	pendingAbovePeg           OrderListPeg
+	pendingBelowPeg           OrderListPeg
+
 	*binance.Client
 	symbol string
 	//整个订单列表的唯一ID。 如果未发送则自动生成。
@@ -335,6 +340,9 @@ func (o *otocoRequest) Call(ctx context.Context) (body *otocoResponse, err error
 	req.SetOptionalParam("pendingBelowTimeInForce", o.pendingBelowTimeInForce)
 	req.SetOptionalParam("pendingBelowStrategyId", o.pendingBelowStrategyId)
 	req.SetOptionalParam("pendingBelowStrategyType", o.pendingBelowStrategyType)
+	if err := o.applyOrderPricing(req, false); err != nil {
+		return nil, err
+	}
 	resp, err := o.Do(ctx, req)
 	if err != nil {
 		o.Debugf("queryOrderRequest response err:%v", err)
@@ -395,5 +403,46 @@ func (o *otocoRequest) Send(ctx context.Context) (*WsApiOTOCOResponse, error) {
 	req.SetOptionalParam("pendingBelowTimeInForce", o.pendingBelowTimeInForce)
 	req.SetOptionalParam("pendingBelowStrategyId", o.pendingBelowStrategyId)
 	req.SetOptionalParam("pendingBelowStrategyType", o.pendingBelowStrategyType)
+	if err := o.applyOrderPricing(req, true); err != nil {
+		return nil, err
+	}
 	return binance.WsApiHandler[*WsApiOTOCOResponse](ctx, o.Client, req)
+}
+
+// SetWorkingQuoteNotionalLimit sets the quote-denominated cap on the BUY working leg.
+func (o *otocoRequest) SetWorkingQuoteNotionalLimit(cap string) *otocoRequest {
+	o.workingQuoteNotionalLimit = cap
+	return o
+}
+
+// SetWorkingPeg sets optional peg pricing parameters for the working leg.
+func (o *otocoRequest) SetWorkingPeg(peg OrderListPeg) *otocoRequest {
+	o.workingPeg = peg
+	return o
+}
+
+// SetPendingAbovePeg sets optional peg pricing parameters for the pendingAbove leg.
+func (o *otocoRequest) SetPendingAbovePeg(peg OrderListPeg) *otocoRequest {
+	o.pendingAbovePeg = peg
+	return o
+}
+
+// SetPendingBelowPeg sets optional peg pricing parameters for the pendingBelow leg.
+func (o *otocoRequest) SetPendingBelowPeg(peg OrderListPeg) *otocoRequest {
+	o.pendingBelowPeg = peg
+	return o
+}
+
+func (o *otocoRequest) applyOrderPricing(req *binance.Request, ws bool) error {
+	req.SetOptionalParam("workingQuoteNotionalLimit", o.workingQuoteNotionalLimit)
+	if err := o.workingPeg.write(req, "working", ws); err != nil {
+		return err
+	}
+	if err := o.pendingAbovePeg.write(req, "pendingAbove", ws); err != nil {
+		return err
+	}
+	if err := o.pendingBelowPeg.write(req, "pendingBelow", ws); err != nil {
+		return err
+	}
+	return nil
 }
