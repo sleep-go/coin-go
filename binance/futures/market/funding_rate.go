@@ -58,12 +58,16 @@ type fundingRateResponse struct {
 	FundingRate string `json:"fundingRate"` // 资金费率
 	FundingTime int64  `json:"fundingTime"` // 资金费时间
 	MarkPrice   string `json:"markPrice"`   // 资金费对应标记价格
+	RateType    string `json:"rateType"`    // Regular, Special, or a future type
 }
 
 func (t *fundingRateRequest) Call(ctx context.Context, symbol string) (body []*fundingRateResponse, err error) {
 	req := &binance.Request{
 		Method: http.MethodGet,
 		Path:   consts.FApiMarketFundingRate,
+	}
+	if symbol == "" {
+		symbol = t.symbol
 	}
 	req.SetOptionalParam("symbol", symbol)
 	req.SetOptionalParam("startTime", t.startTime)
