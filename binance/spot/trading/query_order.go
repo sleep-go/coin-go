@@ -2,11 +2,13 @@ package trading
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 
 	"github.com/sleep-go/coin-go/binance"
 	"github.com/sleep-go/coin-go/binance/consts"
 	"github.com/sleep-go/coin-go/binance/spot/enums"
+	"github.com/sleep-go/coin-go/binance/spot/internal/spotjson"
 	"github.com/sleep-go/coin-go/pkg/utils"
 )
 
@@ -55,6 +57,30 @@ type queryOrderResponse struct {
 	StrategyType      int64  `json:"strategyType,omitempty"`
 	TrailingDelta     string `json:"trailingDelta,omitempty"`
 	TrailingTime      int64  `json:"trailingTime,omitempty"`
+	UsedSOR           *bool  `json:"usedSor,omitempty"`
+	WorkingFloor      string `json:"workingFloor,omitempty"`
+	PegPriceType      string `json:"pegPriceType,omitempty"`
+	PegOffsetType     string `json:"pegOffsetType,omitempty"`
+	PegOffsetValue    *int64 `json:"pegOffsetValue,omitempty"`
+	PeggedPrice       string `json:"peggedPrice,omitempty"`
+	ExpiryReason      string `json:"expiryReason,omitempty"`
+}
+
+// UnmarshalJSON preserves the exported string type of TrailingDelta while
+// accepting Binance's documented numeric representation.
+func (o *queryOrderResponse) UnmarshalJSON(data []byte) error {
+	type alias queryOrderResponse
+	body := struct {
+		*alias
+		TrailingDelta *spotjson.NumberString `json:"trailingDelta"`
+	}{alias: (*alias)(o)}
+	if err := json.Unmarshal(data, &body); err != nil {
+		return err
+	}
+	if body.TrailingDelta != nil {
+		o.TrailingDelta = string(*body.TrailingDelta)
+	}
+	return nil
 }
 
 func NewQueryOrder(client *binance.Client, symbol string) QueryOrder {
