@@ -39,7 +39,7 @@ type allOrderListResponse struct {
 	Symbol            string                    `json:"symbol"`
 	Orders            []struct {
 		Symbol        string `json:"symbol"`
-		OrderId       int    `json:"fromId"`
+		OrderId       int    `json:"orderId"`
 		ClientOrderId string `json:"clientOrderId"`
 	} `json:"orders"`
 }
