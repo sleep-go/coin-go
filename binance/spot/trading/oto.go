@@ -47,6 +47,10 @@ type OTO interface {
 }
 
 type otoRequest struct {
+	workingQuoteNotionalLimit string
+	workingPeg                OrderListPeg
+	pendingPeg                OrderListPeg
+
 	*binance.Client
 	symbol string
 	//整个订单列表的唯一ID。 如果未发送则自动生成。
@@ -264,6 +268,9 @@ func (o *otoRequest) Call(ctx context.Context) (body *otoResponse, err error) {
 	req.SetOptionalParam("pendingTimeInForce", o.pendingTimeInForce)
 	req.SetOptionalParam("pendingStrategyId", o.pendingStrategyId)
 	req.SetOptionalParam("pendingStrategyType", o.pendingStrategyType)
+	if err := o.applyOrderPricing(req, false); err != nil {
+		return nil, err
+	}
 	resp, err := o.Do(ctx, req)
 	if err != nil {
 		o.Debugf("queryOrderRequest response err:%v", err)
@@ -315,5 +322,37 @@ func (o *otoRequest) Send(ctx context.Context) (*WsApiOTOResponse, error) {
 	req.SetOptionalParam("pendingTimeInForce", o.pendingTimeInForce)
 	req.SetOptionalParam("pendingStrategyId", o.pendingStrategyId)
 	req.SetOptionalParam("pendingStrategyType", o.pendingStrategyType)
+	if err := o.applyOrderPricing(req, true); err != nil {
+		return nil, err
+	}
 	return binance.WsApiHandler[*WsApiOTOResponse](ctx, o.Client, req)
+}
+
+// SetWorkingQuoteNotionalLimit sets the quote-denominated cap on the BUY working leg.
+func (o *otoRequest) SetWorkingQuoteNotionalLimit(cap string) *otoRequest {
+	o.workingQuoteNotionalLimit = cap
+	return o
+}
+
+// SetWorkingPeg sets optional peg pricing parameters for the working leg.
+func (o *otoRequest) SetWorkingPeg(peg OrderListPeg) *otoRequest {
+	o.workingPeg = peg
+	return o
+}
+
+// SetPendingPeg sets optional peg pricing parameters for the pending leg.
+func (o *otoRequest) SetPendingPeg(peg OrderListPeg) *otoRequest {
+	o.pendingPeg = peg
+	return o
+}
+
+func (o *otoRequest) applyOrderPricing(req *binance.Request, ws bool) error {
+	req.SetOptionalParam("workingQuoteNotionalLimit", o.workingQuoteNotionalLimit)
+	if err := o.workingPeg.write(req, "working", ws); err != nil {
+		return err
+	}
+	if err := o.pendingPeg.write(req, "pending", ws); err != nil {
+		return err
+	}
+	return nil
 }
