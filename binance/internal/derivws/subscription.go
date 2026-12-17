@@ -19,15 +19,34 @@ type CombinedEvent struct {
 	Data   json.RawMessage `json:"data"`
 }
 
+type MarketEvent interface {
+	~struct {
+		Stream string          `json:"stream"`
+		Data   json.RawMessage `json:"data"`
+	}
+}
+
+type SubscriptionConfig struct {
+	MaxAge          time.Duration
+	TextOnly        bool
+	WrapServerError func(int, string) error
+}
+
 // OpenSubscriptionSession starts reading a previously validated public market URL.
-func OpenSubscriptionSession(ctx context.Context, d *websocket.Dialer, endpoint string) (*SubscriptionSession, error) {
+func OpenSubscriptionSession[E MarketEvent](ctx context.Context, d *websocket.Dialer, endpoint string, cfg SubscriptionConfig) (*SubscriptionSession[E], error) {
 	if ctx == nil {
 		return nil, errors.New("binance derivatives: context is required")
 	}
 	if d == nil {
 		d = websocket.DefaultDialer
 	}
-	ttl, cancel := context.WithTimeout(ctx, 24*time.Hour)
+	var ttl context.Context
+	var cancel context.CancelFunc
+	if cfg.MaxAge > 0 {
+		ttl, cancel = context.WithTimeout(ctx, cfg.MaxAge)
+	} else {
+		ttl, cancel = context.WithCancel(ctx)
+	}
 	conn, resp, err := d.DialContext(ttl, endpoint, nil)
 	if err != nil {
 		if resp != nil && resp.Body != nil {
@@ -37,7 +56,7 @@ func OpenSubscriptionSession(ctx context.Context, d *websocket.Dialer, endpoint 
 		return nil, err
 	}
 	conn.SetReadLimit(4 * 1024 * 1024)
-	s := &SubscriptionSession{conn: conn, events: make(chan CombinedEvent, 256), done: make(chan struct{}), writer: make(chan struct{}, 1), pending: make(map[uint64]chan subscriptionResponse)}
+	s := &SubscriptionSession[E]{conn: conn, events: make(chan E, 256), cfg: cfg, done: make(chan struct{}), writer: make(chan struct{}, 1), pending: make(map[uint64]chan subscriptionResponse)}
 	stop := context.AfterFunc(ttl, func() { s.finish(ttl.Err()) })
 	go func() { defer cancel(); defer stop(); s.read() }()
 	return s, nil
@@ -77,9 +96,10 @@ type subscriptionResponse struct {
 
 // SubscriptionSession controls one public derivatives market socket.
 // Consume Events continuously. The session does not reconnect or retry commands.
-type SubscriptionSession struct {
+type SubscriptionSession[E MarketEvent] struct {
+	cfg    SubscriptionConfig
 	conn   *websocket.Conn
-	events chan CombinedEvent
+	events chan E
 	done   chan struct{}
 	writer chan struct{}
 
@@ -113,18 +133,18 @@ func CheckSubscriptionNames(names []string) error {
 
 // Events receives market data in wire order. Stream is empty for raw frames.
 // Commands and their acknowledgments do not appear on this channel.
-func (s *SubscriptionSession) Events() <-chan CombinedEvent { return s.events }
+func (s *SubscriptionSession[E]) Events() <-chan E { return s.events }
 
 // Done is closed when the subscription session stops.
-func (s *SubscriptionSession) Done() <-chan struct{} { return s.done }
+func (s *SubscriptionSession[E]) Done() <-chan struct{} { return s.done }
 
 // Err reports the terminal error after disconnection, cancellation or Close.
-func (s *SubscriptionSession) Err() error { s.mu.Lock(); defer s.mu.Unlock(); return s.err }
+func (s *SubscriptionSession[E]) Err() error { s.mu.Lock(); defer s.mu.Unlock(); return s.err }
 
 // Close stops the session, unblocks readers and fails pending control calls.
-func (s *SubscriptionSession) Close() error { s.finish(ErrSubscriptionsClosed); return nil }
+func (s *SubscriptionSession[E]) Close() error { s.finish(ErrSubscriptionsClosed); return nil }
 
-func (s *SubscriptionSession) finish(err error) {
+func (s *SubscriptionSession[E]) finish(err error) {
 	s.mu.Lock()
 	if s.err != nil {
 		s.mu.Unlock()
@@ -136,7 +156,7 @@ func (s *SubscriptionSession) finish(err error) {
 	s.conn.Close()
 }
 
-func (s *SubscriptionSession) read() {
+func (s *SubscriptionSession[E]) read() {
 	defer close(s.events)
 	for {
 		kind, data, err := s.conn.ReadMessage()
@@ -145,7 +165,7 @@ func (s *SubscriptionSession) read() {
 			return
 		}
 		payload := bytes.TrimSpace(data)
-		if kind != websocket.TextMessage || len(payload) == 0 || (payload[0] != '{' && payload[0] != '[') {
+		if (s.cfg.TextOnly && kind != websocket.TextMessage) || len(payload) == 0 || (payload[0] != '{' && payload[0] != '[') {
 			s.finish(fmt.Errorf("binance derivatives: invalid market stream payload"))
 			return
 		}
@@ -169,7 +189,7 @@ func (s *SubscriptionSession) read() {
 				continue
 			}
 			if r.Error != nil {
-				s.finish(r.Error)
+				s.finish(s.serverError(r.Error))
 				return
 			}
 			if r.Result != nil {
@@ -190,7 +210,7 @@ func (s *SubscriptionSession) read() {
 		select {
 		case <-s.done:
 			return
-		case s.events <- event:
+		case s.events <- E(event):
 		default:
 			s.finish(ErrSubscriptionOverflow)
 			return
@@ -199,16 +219,16 @@ func (s *SubscriptionSession) read() {
 }
 
 // Subscribe adds streams to the session. Use lowercase symbols in wire names.
-func (s *SubscriptionSession) Subscribe(ctx context.Context, names ...string) error {
+func (s *SubscriptionSession[E]) Subscribe(ctx context.Context, names ...string) error {
 	return s.change(ctx, "SUBSCRIBE", names)
 }
 
 // Unsubscribe removes streams from the current session.
-func (s *SubscriptionSession) Unsubscribe(ctx context.Context, names ...string) error {
+func (s *SubscriptionSession[E]) Unsubscribe(ctx context.Context, names ...string) error {
 	return s.change(ctx, "UNSUBSCRIBE", names)
 }
 
-func (s *SubscriptionSession) change(ctx context.Context, method string, names []string) error {
+func (s *SubscriptionSession[E]) change(ctx context.Context, method string, names []string) error {
 	if len(names) == 0 {
 		return fmt.Errorf("binance derivatives: supply at least one stream")
 	}
@@ -219,25 +239,25 @@ func (s *SubscriptionSession) change(ctx context.Context, method string, names [
 }
 
 // Subscriptions returns the current list reported by the server.
-func (s *SubscriptionSession) Subscriptions(ctx context.Context) ([]string, error) {
+func (s *SubscriptionSession[E]) Subscriptions(ctx context.Context) ([]string, error) {
 	var names []string
 	err := s.command(ctx, "LIST_SUBSCRIPTIONS", nil, &names)
 	return names, err
 }
 
 // SetCombined changes the wire frames from raw events to combined envelopes, or back.
-func (s *SubscriptionSession) SetCombined(ctx context.Context, enabled bool) error {
+func (s *SubscriptionSession[E]) SetCombined(ctx context.Context, enabled bool) error {
 	return s.command(ctx, "SET_PROPERTY", []any{"combined", enabled}, nil)
 }
 
 // Combined reads the server's current combined property.
-func (s *SubscriptionSession) Combined(ctx context.Context) (bool, error) {
+func (s *SubscriptionSession[E]) Combined(ctx context.Context) (bool, error) {
 	var combined bool
 	err := s.command(ctx, "GET_PROPERTY", []string{"combined"}, &combined)
 	return combined, err
 }
 
-func (s *SubscriptionSession) command(ctx context.Context, method string, params, result any) error {
+func (s *SubscriptionSession[E]) command(ctx context.Context, method string, params, result any) error {
 	if ctx == nil {
 		return errors.New("binance derivatives: command context required")
 	}
@@ -291,7 +311,7 @@ func (s *SubscriptionSession) command(ctx context.Context, method string, params
 		}
 	}
 	if ack.Error != nil {
-		return ack.Error
+		return s.serverError(ack.Error)
 	}
 	if ack.Result == nil {
 		return fmt.Errorf("binance derivatives: subscription response has no result")
@@ -309,4 +329,11 @@ func (s *SubscriptionSession) command(ctx context.Context, method string, params
 		return fmt.Errorf("binance derivatives: decode %s result: %w", method, err)
 	}
 	return nil
+}
+
+func (s *SubscriptionSession[E]) serverError(e *SubscriptionError) error {
+	if s.cfg.WrapServerError == nil {
+		return e
+	}
+	return s.cfg.WrapServerError(e.Code, e.Message)
 }

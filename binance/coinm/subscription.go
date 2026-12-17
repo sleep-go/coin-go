@@ -5,13 +5,18 @@ import (
 	"errors"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/sleep-go/coin-go/binance/internal/derivws"
 )
 
 // SubscriptionSession controls one public COIN-M market socket. Consume Events
 // continuously. The client does not reconnect, replay commands or rebuild books.
-type SubscriptionSession = derivws.SubscriptionSession
+type SubscriptionSession struct {
+	*marketSubscriptionSession
+}
+
+type marketSubscriptionSession = derivws.SubscriptionSession[CombinedMarketEvent]
 
 // SubscriptionError is a rejection from the market-stream control API.
 type SubscriptionError = derivws.SubscriptionError
@@ -41,5 +46,9 @@ func (m MarketStreams) OpenSubscriptions(ctx context.Context, initial ...string)
 	if len(initial) > 0 {
 		u.RawQuery = strings.ReplaceAll((&url.URL{Path: "streams=" + strings.Join(initial, "/")}).EscapedPath(), "%21", "!")
 	}
-	return derivws.OpenSubscriptionSession(ctx, nil, u.String())
+	session, err := derivws.OpenSubscriptionSession[CombinedMarketEvent](ctx, nil, u.String(), derivws.SubscriptionConfig{MaxAge: 24 * time.Hour, TextOnly: true})
+	if err != nil {
+		return nil, err
+	}
+	return &SubscriptionSession{session}, nil
 }

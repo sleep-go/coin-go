@@ -12,8 +12,22 @@ import (
 var ErrSubscriptionsClosed = derivws.ErrSubscriptionsClosed
 var ErrSubscriptionOverflow = derivws.ErrSubscriptionOverflow
 
-type SubscriptionError = derivws.SubscriptionError
-type SubscriptionSession = derivws.SubscriptionSession
+// SubscriptionError reports a control protocol rejection. Code 0 is valid.
+type SubscriptionError struct {
+	Code    int    `json:"code"`
+	Message string `json:"msg"`
+}
+
+func (e *SubscriptionError) Error() string {
+	return fmt.Sprintf("binance futures: subscription error %d: %s", e.Code, e.Message)
+}
+
+// SubscriptionSession controls one routed USD-M public or market socket.
+type SubscriptionSession struct {
+	*marketSubscriptionSession
+}
+
+type marketSubscriptionSession = derivws.SubscriptionSession[CombinedEvent]
 
 // OpenSubscriptions opens a routed raw stream and starts reading immediately.
 // Supply 1 to 1024 initial stream names. Add more streams with Subscribe,
@@ -39,5 +53,11 @@ func (c Client) OpenSubscriptions(ctx context.Context, route Route, initial ...s
 	}
 	u.Path = strings.TrimRight(u.Path, "/") + "/" + string(route) + "/ws/" + strings.Join(initial, "/")
 	u.RawPath = ""
-	return derivws.OpenSubscriptionSession(ctx, c.Dialer, u.String())
+	session, err := derivws.OpenSubscriptionSession[CombinedEvent](ctx, c.Dialer, u.String(), derivws.SubscriptionConfig{
+		WrapServerError: func(code int, msg string) error { return &SubscriptionError{Code: code, Message: msg} },
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &SubscriptionSession{session}, nil
 }
