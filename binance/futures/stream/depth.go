@@ -27,7 +27,8 @@ func (s DepthSpeed) suffix() (string, error) {
 	}
 }
 
-// PriceLevel preserves decimal precision. Zero quantity represents removal in a diff.
+// PriceLevel preserves decimal precision. PartialDepth may leave Quantity
+// empty for documented price-only rows; this is distinct from an explicit "0".
 type PriceLevel struct{ Price, Quantity string }
 
 func (p *PriceLevel) UnmarshalJSON(b []byte) error {
@@ -57,6 +58,52 @@ type Depth struct {
 	SymbolType            int          `json:"st"`
 }
 
+// partialDepth tolerates the price-only rows in the official USD-M partial
+// depth example, without relaxing the two-element tuple used by diff and RPI.
+type partialDepth Depth
+
+type partialPriceLevels []PriceLevel
+
+func (levels *partialPriceLevels) UnmarshalJSON(b []byte) error {
+	var rows [][]string
+	if err := json.Unmarshal(b, &rows); err != nil {
+		return err
+	}
+	if rows == nil {
+		*levels = nil
+		return nil
+	}
+	parsed := make(partialPriceLevels, len(rows))
+	for i, row := range rows {
+		switch len(row) {
+		case 1:
+			parsed[i] = PriceLevel{Price: row[0]}
+		case 2:
+			parsed[i] = PriceLevel{Price: row[0], Quantity: row[1]}
+		default:
+			return fmt.Errorf("binance futures: partial depth level must contain price and optionally quantity")
+		}
+	}
+	*levels = parsed
+	return nil
+}
+
+func (d *partialDepth) UnmarshalJSON(b []byte) error {
+	type depthFields Depth
+	var event Depth
+	wire := struct {
+		*depthFields
+		Bids partialPriceLevels `json:"b"`
+		Asks partialPriceLevels `json:"a"`
+	}{depthFields: (*depthFields)(&event)}
+	if err := json.Unmarshal(b, &wire); err != nil {
+		return err
+	}
+	event.Bids, event.Asks = wire.Bids, wire.Asks
+	*d = partialDepth(event)
+	return nil
+}
+
 // DiffDepth delivers order book diffs. Callers must synchronize against their
 // own REST snapshot and recover from gaps using the update IDs.
 func (c Client) DiffDepth(ctx context.Context, symbol string, speed DepthSpeed, handle func(Depth) error) error {
@@ -67,7 +114,8 @@ func (c Client) DiffDepth(ctx context.Context, symbol string, speed DepthSpeed, 
 	return symbolStream(ctx, c, "public", symbol, "depth"+suffix, handle)
 }
 
-// PartialDepth delivers top 5, 10 or 20 levels.
+// PartialDepth delivers top 5, 10 or 20 levels. A price-only row in the
+// documented response shape leaves its quantity empty.
 func (c Client) PartialDepth(ctx context.Context, symbol string, levels int, speed DepthSpeed, handle func(Depth) error) error {
 	if levels != 5 && levels != 10 && levels != 20 {
 		return fmt.Errorf("binance futures: partial depth levels must be 5, 10 or 20")
@@ -76,7 +124,12 @@ func (c Client) PartialDepth(ctx context.Context, symbol string, levels int, spe
 	if err != nil {
 		return err
 	}
-	return symbolStream(ctx, c, "public", symbol, "depth"+strconv.Itoa(levels)+suffix, handle)
+	if handle == nil {
+		return fmt.Errorf("binance futures: nil stream handler")
+	}
+	return symbolStream(ctx, c, "public", symbol, "depth"+strconv.Itoa(levels)+suffix, func(event partialDepth) error {
+		return handle(Depth(event))
+	})
 }
 
 // RPIDepth delivers the separate RPI book diff stream at its documented 500 ms cadence.
