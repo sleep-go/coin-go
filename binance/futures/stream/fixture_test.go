@@ -15,6 +15,15 @@ import (
 
 func assertStream[T any](t *testing.T, path, payload string, call func(context.Context, stream.Client, func(T) error) error, check func(T)) {
 	t.Helper()
+	terminal := errors.New("test handler done")
+	err := runStreamFixture(t, path, payload, call, func(e T) error { check(e); return terminal })
+	if !errors.Is(err, terminal) {
+		t.Fatalf("got %v; wanted handler error", err)
+	}
+}
+
+func runStreamFixture[T any](t *testing.T, path, payload string, call func(context.Context, stream.Client, func(T) error) error, handle func(T) error) error {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -30,9 +39,5 @@ func assertStream[T any](t *testing.T, path, payload string, call func(context.C
 		ws.ReadMessage()
 	}))
 	defer s.Close()
-	terminal := errors.New("test handler done")
-	err := call(ctx, stream.Client{BaseURL: "ws" + strings.TrimPrefix(s.URL, "http")}, func(e T) error { check(e); return terminal })
-	if !errors.Is(err, terminal) {
-		t.Fatalf("got %v; wanted handler error", err)
-	}
+	return call(ctx, stream.Client{BaseURL: "ws" + strings.TrimPrefix(s.URL, "http")}, handle)
 }
