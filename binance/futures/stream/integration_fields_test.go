@@ -21,3 +21,25 @@ func TestAllTickersPreservesPairInMixedFuturesBatch(t *testing.T) {
 		}
 	})
 }
+
+func TestContractInfoPreservesMergedMarketIdentity(t *testing.T) {
+	// D.4 merges both markets on !contractInfo. The COIN-M Contract Info
+	// schema includes ps; the USD-M example omits it. Each frame is one object.
+	for _, tc := range []struct {
+		symbol, pair, payload string
+		symbolType            int
+	}{
+		{"BTCUSD_PERP", "BTCUSD", `{"e":"contractInfo","s":"BTCUSD_PERP","ps":"BTCUSD","ct":"PERPETUAL","st":2}`, 2},
+		{"BTCUSDT", "", `{"e":"contractInfo","s":"BTCUSDT","ct":"PERPETUAL","st":1}`, 1},
+	} {
+		t.Run(tc.symbol, func(t *testing.T) {
+			assertStream(t, "/market/ws/!contractInfo", tc.payload, func(ctx context.Context, c stream.Client, handle func(stream.ContractInfo) error) error {
+				return c.ContractInfo(ctx, handle)
+			}, func(event stream.ContractInfo) {
+				if event.Symbol != tc.symbol || event.Pair != tc.pair || event.SymbolType != tc.symbolType {
+					t.Fatalf("unexpected contract identity: %+v", event)
+				}
+			})
+		})
+	}
+}

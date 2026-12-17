@@ -50,6 +50,7 @@ type ContractInfo struct {
 	Status       string            `json:"cs"`
 	Brackets     []LeverageBracket `json:"bks"`
 	SymbolType   int               `json:"st"`
+	Pair         string            `json:"ps,omitempty"` // Present on COIN-M updates in the merged stream.
 }
 
 // LeverageBracket includes risk limits and the maintenance margin ratio.
