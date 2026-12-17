@@ -145,12 +145,30 @@ type MarkPriceEvent struct {
 	SymbolType               int64  `json:"st"`
 }
 
-// IndexPriceEvent is the typed Binance WebSocket payload.
+// IndexPriceEvent is a Binance COIN-M index price update.
 type IndexPriceEvent struct {
 	Event      string `json:"e"`
 	EventTime  int64  `json:"E"`
-	Pair       string `json:"i"`
+	Pair       string `json:"s"`
 	IndexPrice string `json:"p"`
+}
+
+// UnmarshalJSON reads the current pair field s and falls back to i for
+// messages recorded before the 2026-06-30 COIN-M migration.
+func (e *IndexPriceEvent) UnmarshalJSON(data []byte) error {
+	type event IndexPriceEvent
+	var wire struct {
+		event
+		LegacyPair string `json:"i"`
+	}
+	if err := json.Unmarshal(data, &wire); err != nil {
+		return err
+	}
+	if wire.Pair == "" {
+		wire.Pair = wire.LegacyPair
+	}
+	*e = IndexPriceEvent(wire.event)
+	return nil
 }
 
 // LiquidationOrder is the typed Binance WebSocket payload.
@@ -283,9 +301,11 @@ func (m MarketStreams) PairMarkPrices(ctx context.Context, pair string, fast boo
 	return coinFeed(ctx, m, pair, coinSpeed("@markPrice", fast), onEvent)
 }
 
-// IndexPrice receives pair data on Binance's @indexPrice channel. Set fast for the one-second feed.
+// IndexPrice receives one-second updates on the pair's @indexPrice channel.
+// The fast argument is retained for compatibility and ignored: Binance retired
+// the separate @1s index-price channel. This does not affect mark-price streams.
 func (m MarketStreams) IndexPrice(ctx context.Context, pair string, fast bool, onEvent func(IndexPriceEvent) error) error {
-	return coinFeed(ctx, m, pair, coinSpeed("@indexPrice", fast), onEvent)
+	return coinFeed(ctx, m, pair, "@indexPrice", onEvent)
 }
 
 // AllBookTickers receives the !bookTicker channel, which may include both USD-M and COIN-M symbols.

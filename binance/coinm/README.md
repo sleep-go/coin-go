@@ -83,3 +83,11 @@ shows the pair at the event level (`Pair`); the
 shows it inside the order (`Order.Pair`). Both Futures clients preserve
 the pair at its original location and expose the server-supplied `st` as
 `SymbolType`; they do not infer either field from the contract symbol.
+
+
+The [2026-06-30 Binance changelog](https://developers.binance.com/en/docs/products/derivatives-trading-coin-futures/change-log#2026-06-30)
+supersedes the older index-price stream catalog example. Subscribe to
+`<pair>@indexPrice` for one-second updates. The `MarketStreams.IndexPrice`
+`fast` argument remains accepted but no longer changes the route.
+`IndexPriceEvent.Pair` decodes the current wire field `s` or the legacy `i`
+field if `s` is absent or empty. Mark-price streams are unchanged.
