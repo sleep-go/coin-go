@@ -49,6 +49,7 @@ func TestOptionsSubscriptions(t *testing.T) {
 	}{
 		{PublicRoute, "btc-270123-126000-c@optionTrade", `{"e":"trade","t":9007199254740993,"p":"1.0000"}`},
 		{MarketRoute, "btcusdt@optionMarkPrice", `[{"e":"markPrice","mp":"770.543"}]`},
+		{MarketRoute, "!optionSymbol", `{"e":"optionSymbol","s":"BTC-270123-126000-C"}`},
 	} {
 		t.Run(string(tc.route), func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)

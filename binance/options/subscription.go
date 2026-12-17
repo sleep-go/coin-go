@@ -191,7 +191,9 @@ func (s *SubscriptionSession) change(names []string, add bool) (map[string]struc
 	next := maps.Clone(s.active)
 	for _, name := range names {
 		sym, _, _ := strings.Cut(name, "@")
-		if sym == "" || seen[name] || strings.HasPrefix(name, ".") || strings.Contains(name, "..") || strings.ToLower(sym) != sym || strings.IndexFunc(name, func(r rune) bool {
+		// The exchange-wide listing channel has no symbol to lowercase.
+		lowercaseSymbol := name == "!optionSymbol" || strings.ToLower(sym) == sym
+		if sym == "" || seen[name] || strings.HasPrefix(name, ".") || strings.Contains(name, "..") || !lowercaseSymbol || strings.IndexFunc(name, func(r rune) bool {
 			return !unicode.IsLetter(r) && !unicode.IsDigit(r) && !strings.ContainsRune("_-.!@", r)
 		}) >= 0 {
 			return nil, errors.New("binance Options: invalid or duplicate stream name")
