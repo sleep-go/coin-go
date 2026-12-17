@@ -113,13 +113,11 @@ type ExchangeInfoFilter struct {
 	SymbolStatus       string
 }
 
-// GetExchangeInfo queries the public Spot trading rules.
-func GetExchangeInfo(ctx context.Context, client *binance.Client, f ExchangeInfoFilter) (*ExchangeInfoResponse, error) {
+func (f ExchangeInfoFilter) apply(r *binance.Request) error {
 	hasSymbol := f.Symbol != "" || len(f.Symbols) != 0
 	if f.Symbol != "" && len(f.Symbols) != 0 || hasSymbol && (len(f.Permissions) != 0 || f.SymbolStatus != "") {
-		return nil, fmt.Errorf("binance: exchange info symbol filters cannot be combined with other symbol, permission or status filters")
+		return fmt.Errorf("binance: exchange info symbol filters cannot be combined with other symbol, permission or status filters")
 	}
-	r := &binance.Request{Method: http.MethodGet, Path: consts.ApiExchangeInfo}
 	r.SetOptionalParam("symbol", f.Symbol).SetOptionalParam("symbolStatus", f.SymbolStatus)
 	for _, filter := range []struct {
 		name   string
@@ -130,12 +128,21 @@ func GetExchangeInfo(ctx context.Context, client *binance.Client, f ExchangeInfo
 		}
 		b, err := json.Marshal(filter.values)
 		if err != nil {
-			return nil, fmt.Errorf("binance: encode exchange info filter %s: %w", filter.name, err)
+			return fmt.Errorf("binance: encode exchange info filter %s: %w", filter.name, err)
 		}
 		r.SetParam(filter.name, string(b))
 	}
 	if f.ShowPermissionSets != nil {
 		r.SetParam("showPermissionSets", *f.ShowPermissionSets)
+	}
+	return nil
+}
+
+// GetExchangeInfo queries the public Spot trading rules.
+func GetExchangeInfo(ctx context.Context, client *binance.Client, f ExchangeInfoFilter) (*ExchangeInfoResponse, error) {
+	r := &binance.Request{Method: http.MethodGet, Path: consts.ApiExchangeInfo}
+	if err := f.apply(r); err != nil {
+		return nil, err
 	}
 	resp, err := client.Do(ctx, r)
 	if err != nil {

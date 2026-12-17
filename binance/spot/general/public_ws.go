@@ -46,37 +46,14 @@ func WSExecutionRules(ctx context.Context, c *binance.Client, f ExecutionRulesFi
 	return wsjson.Result[*ExecutionRulesResponse](ctx, c, req)
 }
 
-// ExchangeInfoFilter selects public Spot exchange metadata over WebSocket.
-type ExchangeInfoFilter struct {
-	Symbol             string
-	Symbols            []string
-	Permissions        []string
-	ShowPermissionSets *bool
-	SymbolStatus       string
-}
-
 // ExchangeInfoResult is Spot exchange metadata returned by WSExchangeInfo.
-type ExchangeInfoResult = exchangeInfoResponse
+type ExchangeInfoResult = ExchangeInfoResponse
 
 // WSExchangeInfo queries current Spot exchange metadata.
 func WSExchangeInfo(ctx context.Context, c *binance.Client, f ExchangeInfoFilter) (*ExchangeInfoResult, error) {
-	if f.Symbol != "" && (len(f.Symbols) > 0 || len(f.Permissions) > 0 || f.SymbolStatus != "") ||
-		len(f.Symbols) > 0 && (len(f.Permissions) > 0 || f.SymbolStatus != "") {
-		return nil, fmt.Errorf("binance: exchangeInfo filters are mutually exclusive")
-	}
-	req := (&binance.Request{Path: "exchangeInfo"}).SetOptionalParam("symbol", f.Symbol).SetOptionalParam("symbolStatus", f.SymbolStatus)
-	for field, values := range map[string][]string{"symbols": f.Symbols, "permissions": f.Permissions} {
-		if len(values) == 0 {
-			continue
-		}
-		value, err := json.Marshal(values)
-		if err != nil {
-			return nil, err
-		}
-		req.SetParam(field, string(value))
-	}
-	if f.ShowPermissionSets != nil {
-		req.SetParam("showPermissionSets", *f.ShowPermissionSets)
+	req := &binance.Request{Path: "exchangeInfo"}
+	if err := f.apply(req); err != nil {
+		return nil, err
 	}
 	return wsjson.Result[*ExchangeInfoResult](ctx, c, req)
 }
