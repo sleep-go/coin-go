@@ -224,11 +224,14 @@ func (m MarketStreams) OpenInterest(ctx context.Context, underlying, expiry stri
 }
 
 // Klines receives updates to the option contract's current candle.
+// Unlike REST klines, the Options WebSocket endpoint does not list 8h or 1M.
 func (m MarketStreams) Klines(ctx context.Context, symbol, interval string, onEvent func(KlineEvent) error) error {
-	if !derivws.ValidInterval(interval) {
+	switch interval {
+	case "1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "6h", "12h", "1d", "3d", "1w":
+		return optFeed(ctx, m, "/market", symbol, "@kline_"+interval, onEvent)
+	default:
 		return errors.New("binance Options kline: unsupported interval")
 	}
-	return optFeed(ctx, m, "/market", symbol, "@kline_"+interval, onEvent)
 }
 
 // Trades receives Binance's @optionTrade channel.

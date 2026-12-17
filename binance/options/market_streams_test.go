@@ -68,10 +68,10 @@ func TestOptionsMarketStreams(t *testing.T) {
 		})
 	})
 	t.Run("kline", func(t *testing.T) {
-		derivtest.CheckStream(t, "/market/ws/btc-270123-126000-c@kline_1M", `{"e":"kline","s":"BTC-270123-126000-C","k":{"i":"1M","o":"1000","c":"1100","x":true}}`, func(ctx context.Context, base string, f func(KlineEvent) error) error {
-			return (MarketStreams{BaseURL: base}).Klines(ctx, symbol, "1M", f)
+		derivtest.CheckStream(t, "/market/ws/btc-270123-126000-c@kline_1w", `{"e":"kline","s":"BTC-270123-126000-C","k":{"i":"1w","o":"1000","c":"1100","x":true}}`, func(ctx context.Context, base string, f func(KlineEvent) error) error {
+			return (MarketStreams{BaseURL: base}).Klines(ctx, symbol, "1w", f)
 		}, func(e KlineEvent) bool {
-			return e.Symbol == symbol && e.Kline.Close == "1100" && e.Kline.Interval == "1M" && e.Kline.Closed
+			return e.Symbol == symbol && e.Kline.Close == "1100" && e.Kline.Interval == "1w" && e.Kline.Closed
 		})
 	})
 	t.Run("new symbols", func(t *testing.T) {

@@ -9,6 +9,9 @@ processing. There is no automatic reconnect or local order-book reconstruction.
 - `/public`: trade, book ticker, incremental and partial depth, 24-hour ticker.
 - `/market`: index price, candles, option mark price with implied volatility and
   greeks, newly listed contracts, open interest.
+  `MarketStreams.Klines` accepts the 13 intervals in the
+  [WebSocket candle contract](https://developers.binance.com/en/docs/catalog/core-trading-derivatives-trading-options/api/ws-streams/market#kline-candlestick-streams);
+  `8h` and `1M` are documented on the distinct REST candle endpoint.
 - `CombinedPublic` and `CombinedMarket` multiplex named streams on their
   respective routes, returning the stream name and event JSON.
 
