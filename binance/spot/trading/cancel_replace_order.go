@@ -2,7 +2,10 @@ package trading
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"net/http"
+	"strconv"
 
 	"github.com/duke-git/lancet/v2/netutil"
 	"github.com/sleep-go/coin-go/binance"
@@ -36,17 +39,28 @@ type CancelReplace interface {
 	Call(ctx context.Context) (body *cancelReplaceResponse, err error)
 }
 
+// CancelReplaceOptions contains optional settings for the replacement order.
+// PegOffsetValue is nil when absent; a pointer to zero sends an explicit zero.
+// QuoteNotionalLimit is a decimal string, supported for BUY orders.
+type CancelReplaceOptions struct {
+	PegPriceType       string
+	PegOffsetType      string
+	PegOffsetValue     *int64
+	QuoteNotionalLimit string
+}
+
 type cancelReplaceRequest struct {
 	*binance.Client
 	createOrderRequest
+	options CancelReplaceOptions
 	//指定类型：STOP_ON_FAILURE - 如果撤消订单失败将不会继续重新下单。
 	//ALLOW_FAILURE - 不管撤消订单是否成功都会继续重新下单。
 	cancelReplaceMode enums.CancelReplaceModeType
 	//用户自定义的id，如空缺系统会自动赋值
 	cancelNewClientOrderId *string
-	//必须提供cancelOrigClientOrderId 或者 cancelOrderId。 如果两个参数都提供, cancelOrderId 会占优先。
+	//必须提供 cancelOrigClientOrderId 或 cancelOrderId；同时提供时，两者必须指向同一订单。
 	cancelOrigClientOrderId *string
-	//必须提供cancelOrigClientOrderId 或者 cancelOrderId。 如果两个参数都提供，cancelOrderId 会占优先。
+	//必须提供 cancelOrigClientOrderId 或 cancelOrderId；同时提供时，两者必须指向同一订单。
 	cancelOrderId      *int64
 	cancelRestrictions enums.CancelRestrictionsType
 	//“DO_NOTHING”（默认值）- 仅在账户未超过未成交订单频率限制时，会尝试取消订单。
@@ -70,7 +84,7 @@ type cancelReplaceResponse struct {
 		Price                   string `json:"price,omitempty"`
 		OrigQty                 string `json:"origQty,omitempty"`
 		ExecutedQty             string `json:"executedQty,omitempty"`
-		CumulativeQuoteQty      string `json:"cumulativeQuoteQty,omitempty"`
+		CumulativeQuoteQty      string `json:"cummulativeQuoteQty,omitempty"`
 		Status                  string `json:"status,omitempty"`
 		TimeInForce             string `json:"timeInForce,omitempty"`
 		Type                    string `json:"type,omitempty"`
@@ -88,7 +102,7 @@ type cancelReplaceResponse struct {
 		Price                   string   `json:"price,omitempty"`
 		OrigQty                 string   `json:"origQty,omitempty"`
 		ExecutedQty             string   `json:"executedQty,omitempty"`
-		CumulativeQuoteQty      string   `json:"cumulativeQuoteQty,omitempty"`
+		CumulativeQuoteQty      string   `json:"cummulativeQuoteQty,omitempty"`
 		Status                  string   `json:"status,omitempty"`
 		TimeInForce             string   `json:"timeInForce,omitempty"`
 		Type                    string   `json:"type,omitempty"`
@@ -110,7 +124,7 @@ type cancelReplaceResponse struct {
 			Price                   string `json:"price,omitempty"`
 			OrigQty                 string `json:"origQty,omitempty"`
 			ExecutedQty             string `json:"executedQty,omitempty"`
-			CumulativeQuoteQty      string `json:"cumulativeQuoteQty,omitempty"`
+			CumulativeQuoteQty      string `json:"cummulativeQuoteQty,omitempty"`
 			Status                  string `json:"status,omitempty"`
 			TimeInForce             string `json:"timeInForce,omitempty"`
 			Type                    string `json:"type,omitempty"`
@@ -128,7 +142,7 @@ type cancelReplaceResponse struct {
 			Price                   string   `json:"price,omitempty"`
 			OrigQty                 string   `json:"origQty,omitempty"`
 			ExecutedQty             string   `json:"executedQty,omitempty"`
-			CumulativeQuoteQty      string   `json:"cumulativeQuoteQty,omitempty"`
+			CumulativeQuoteQty      string   `json:"cummulativeQuoteQty,omitempty"`
 			Status                  string   `json:"status,omitempty"`
 			TimeInForce             string   `json:"timeInForce,omitempty"`
 			Type                    string   `json:"type,omitempty"`
@@ -140,9 +154,16 @@ type cancelReplaceResponse struct {
 }
 
 func NewCancelReplace(client *binance.Client, symbol string) CancelReplace {
+	return NewCancelReplaceWithOptions(client, symbol, CancelReplaceOptions{})
+}
+
+// NewCancelReplaceWithOptions creates a REST cancel-replace request with
+// additional settings for the replacement order.
+func NewCancelReplaceWithOptions(client *binance.Client, symbol string, options CancelReplaceOptions) CancelReplace {
 	return &cancelReplaceRequest{
 		Client:             client,
 		createOrderRequest: createOrderRequest{symbol: symbol},
+		options:            options,
 	}
 }
 
@@ -249,6 +270,30 @@ func (c *cancelReplaceRequest) SetSelfTradePreventionMode(selfTradePreventionMod
 	return c
 }
 
+func setCancelReplacePegOffset(req *binance.Request, offset *int64) error {
+	if offset == nil {
+		return nil
+	}
+	if *offset < 0 || *offset > 100 {
+		return errors.New("binance: peg offset value must be between 0 and 100")
+	}
+	return req.SetWSNumberParam("pegOffsetValue", json.Number(strconv.FormatInt(*offset, 10)))
+}
+
+func (c *cancelReplaceRequest) setCancelReplaceParams(req *binance.Request) error {
+	c.createOrderRequest.setOrderParams(req)
+	req.SetOptionalParam("cancelNewClientOrderId", c.cancelNewClientOrderId)
+	req.SetOptionalParam("cancelReplaceMode", c.cancelReplaceMode)
+	req.SetOptionalParam("cancelOrigClientOrderId", c.cancelOrigClientOrderId)
+	req.SetOptionalParam("cancelOrderId", c.cancelOrderId)
+	req.SetOptionalParam("cancelRestrictions", c.cancelRestrictions)
+	req.SetOptionalParam("orderRateLimitExceededMode", c.orderRateLimitExceededMode)
+	req.SetOptionalParam("pegPriceType", c.options.PegPriceType)
+	req.SetOptionalParam("pegOffsetType", c.options.PegOffsetType)
+	req.SetOptionalParam("quoteNotionalLimit", c.options.QuoteNotionalLimit)
+	return setCancelReplacePegOffset(req, c.options.PegOffsetValue)
+}
+
 // Call 撤消挂单再下单 (TRADE)
 // 撤消挂单并在同个交易对上重新下单。
 //
@@ -260,27 +305,9 @@ func (c *cancelReplaceRequest) Call(ctx context.Context) (body *cancelReplaceRes
 		Method: http.MethodPost,
 		Path:   consts.ApiTradingCancelReplace,
 	}
-	req.SetNeedSign(true)
-	req.SetParam("symbol", c.symbol)
-	req.SetParam("side", c.side)
-	req.SetParam("type", c._type)
-	req.SetOptionalParam("timeInForce", c.timeInForce)
-	req.SetParam("quantity", c.quantity)
-	req.SetOptionalParam("quoteOrderQty", c.quoteOrderQty)
-	req.SetOptionalParam("price", c.price)
-	req.SetOptionalParam("newClientOrderId", c.newClientOrderId)
-	req.SetOptionalParam("strategyId", c.strategyId)
-	req.SetOptionalParam("stopPrice", c.stopPrice)
-	req.SetOptionalParam("trailingDelta", c.trailingDelta)
-	req.SetOptionalParam("icebergQty", c.icebergQty)
-	req.SetOptionalParam("newOrderRespType", c.newOrderRespType)
-	req.SetOptionalParam("selfTradePreventionMode", c.selfTradePreventionMode)
-	req.SetOptionalParam("cancelNewClientOrderId", c.cancelNewClientOrderId)
-	req.SetOptionalParam("cancelReplaceMode", c.cancelReplaceMode)
-	req.SetOptionalParam("cancelOrigClientOrderId", c.cancelOrigClientOrderId)
-	req.SetOptionalParam("cancelOrderId", c.cancelOrderId)
-	req.SetOptionalParam("cancelRestrictions", c.cancelRestrictions)
-	req.SetOptionalParam("orderRateLimitExceededMode", c.orderRateLimitExceededMode)
+	if err := c.setCancelReplaceParams(req); err != nil {
+		return nil, err
+	}
 	resp, err := c.Do(ctx, req)
 	if err != nil {
 		c.Debugf("cancelReplaceRequest response err:%v", err)
@@ -317,7 +344,7 @@ type WsApiCancelReplaceResponse struct {
 // ALLOW_FAILURE – 即使撤销订单请求失败，也会尝试下新订单。
 // 备注：
 //
-// 如果同时指定了 cancelOrderId 和 cancelOrigClientOrderId 参数，仅使用 cancelOrderId 并忽略 cancelOrigClientOrderId。
+// 如果同时指定了 cancelOrderId 和 cancelOrigClientOrderId，按 orderId 查找后还会校验原 clientOrderId。
 //
 // cancelNewClientOrderId 将替换已撤销订单的 clientOrderId，为新订单腾出空间。
 //
@@ -339,31 +366,19 @@ type WsApiCancelReplaceResponse struct {
 //
 // 与 order.cancel 一样，如果您撤销订单列表内的某个订单，则整个订单列表将被撤销。
 func NewWsApiCancelReplace(c *binance.Client) WsApiCancelReplace {
-	return &cancelReplaceRequest{Client: c}
+	return NewWsApiCancelReplaceWithOptions(c, CancelReplaceOptions{})
+}
+
+// NewWsApiCancelReplaceWithOptions creates a Spot JSON WebSocket cancel-replace
+// request with additional settings for the replacement order.
+func NewWsApiCancelReplaceWithOptions(c *binance.Client, options CancelReplaceOptions) WsApiCancelReplace {
+	return &cancelReplaceRequest{Client: c, options: options}
 }
 
 func (c *cancelReplaceRequest) Send(ctx context.Context) (*WsApiCancelReplaceResponse, error) {
 	req := &binance.Request{Path: "order.cancelReplace"}
-	req.SetNeedSign(true)
-	req.SetOptionalParam("symbol", c.symbol)
-	req.SetOptionalParam("side", c.side)
-	req.SetOptionalParam("type", c._type)
-	req.SetOptionalParam("timeInForce", c.timeInForce)
-	req.SetOptionalParam("quantity", c.quantity)
-	req.SetOptionalParam("quoteOrderQty", c.quoteOrderQty)
-	req.SetOptionalParam("price", c.price)
-	req.SetOptionalParam("newClientOrderId", c.newClientOrderId)
-	req.SetOptionalParam("strategyId", c.strategyId)
-	req.SetOptionalParam("stopPrice", c.stopPrice)
-	req.SetOptionalParam("trailingDelta", c.trailingDelta)
-	req.SetOptionalParam("icebergQty", c.icebergQty)
-	req.SetOptionalParam("newOrderRespType", c.newOrderRespType)
-	req.SetOptionalParam("selfTradePreventionMode", c.selfTradePreventionMode)
-	req.SetOptionalParam("cancelNewClientOrderId", c.cancelNewClientOrderId)
-	req.SetOptionalParam("cancelReplaceMode", c.cancelReplaceMode)
-	req.SetOptionalParam("cancelOrigClientOrderId", c.cancelOrigClientOrderId)
-	req.SetOptionalParam("cancelOrderId", c.cancelOrderId)
-	req.SetOptionalParam("cancelRestrictions", c.cancelRestrictions)
-	req.SetOptionalParam("orderRateLimitExceededMode", c.orderRateLimitExceededMode)
+	if err := c.setCancelReplaceParams(req); err != nil {
+		return nil, err
+	}
 	return binance.WsApiHandler[*WsApiCancelReplaceResponse](ctx, c.Client, req)
 }
