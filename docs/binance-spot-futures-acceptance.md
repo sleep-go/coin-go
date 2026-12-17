@@ -13,16 +13,17 @@ This record distinguishes matching an official inventory, exercising a local fix
 
 ## How to reproduce
 
-Offline (default, no exchange calls):
+Offline (Go 1.26 or later for the optional adapter; no exchange calls):
 
 ```sh
-go test -race -count=1 ./...
-go vet ./...
-(cd binance/official && GOWORK=off go test -race -count=1 ./spot)
-go test -tags integration ./binance_test/... ./trongrid
+tools/binance-acceptance/offline.sh
 ```
 
-The tagged command above assumes no opt-in variables are set. It keeps legacy credential files and production endpoints out of the verification path. Use the pinned docs from the [source inventory](binance-sources.md) to reproduce static route counts. For Spot, `python3 -B tools/binance-catalog/spot_rest.py <pinned-rest-api.md>` verifies the method/path set.
+This runs the root and optional modules separately (race tests and vet), and runs the
+integration-tagged test packages with all external opt-ins and Demo credentials
+unset, even if they were exported by the caller. Go may still download toolchains
+or modules on a cold cache. To test the root module on the minimum supported Go
+version, run `GOTOOLCHAIN=go1.25.0 go test -count=1 ./...` separately. Use the pinned docs from the [source inventory](binance-sources.md) to reproduce static route counts. For Spot, `python3 -B tools/binance-catalog/spot_rest.py <pinned-rest-api.md>` verifies the method/path set.
 
 Credential-free public smoke is optional and allows no new order, cancellation, amendment, or private account query:
 
@@ -35,3 +36,18 @@ COIN_GO_COINM_TESTNET_READONLY=1 go test -tags integration ./binance_test/coinm 
 Authenticated USD-M account reads are not part of the smoke above. They explicitly require Demo-only keys and a separate opt-in; legacy environment variables are not reused. Missing access, real credential/signature permutations, live order scenarios, and full FIX/SBE acceptance remain separate work. There is no automatic switch to production when test infrastructure is unavailable.
 
 Binance's COIN-M WebSocket examples disagree on order quantity wire types. The native `order.place` follows the documented numeric JSON frame using exact decimal text for the number and HMAC; prices stay strings. This does not settle the conflicting modify/algo samples or imply authenticated Testnet verification.
+
+## Protocol boundaries
+
+- **Spot JSON market-stream controls, JSON WebSocket API and SBE are different transports.**
+  Successful JSON WebSocket API ping/time is not a check for dynamic market subscriptions
+  on the stream host, nor for decoding SBE. Binance documents
+  [SBE market streams](https://github.com/binance/binance-spot-api-docs/blob/master/sbe-market-data-streams.md)
+  with an Ed25519 key sent in the handshake, JSON subscription/control frames, and binary
+  data with a distinct schema and microsecond timestamps. SBE market streaming, REST SBE,
+  and WebSocket API SBE are not covered by this acceptance.
+- **FIX is a separate TLS session protocol.** Binance's
+  [FIX documentation](https://github.com/binance/binance-spot-api-docs/blob/master/fix-api.md)
+  separates Market Data, Drop Copy, and Order Entry. Even Market Data needs an Ed25519
+  key with an appropriate FIX permission. FIX framing, logon, and session recovery are
+  not implemented or accepted here; passing REST or WebSocket fixtures does not cover them.
