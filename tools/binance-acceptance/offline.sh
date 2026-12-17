@@ -4,7 +4,8 @@ set -eu
 cd "$(dirname "$0")/../.."
 GOWORK=off
 GOFLAGS=
-export GOWORK GOFLAGS
+GOENV=off
+export GOWORK GOFLAGS GOENV
 # Ambient settings must never turn the integration compile/check into a live run.
 unset COIN_GO_SPOT_TESTNET_READONLY COIN_GO_COINM_TESTNET_READONLY
 unset BINANCE_FUTURES_DEMO_SMOKE COIN_GO_USDM_DEMO_ACCOUNT_READ

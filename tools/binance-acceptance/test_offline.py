@@ -28,7 +28,7 @@ class OfflineRunnerTest(unittest.TestCase):
                 "import json, os, sys\n"
                 "with open(os.environ['GO_LOG'], 'a') as log:\n"
                 "    log.write(json.dumps([sys.argv[1:], os.getcwd(), "
-                "os.getenv('GOWORK'), os.getenv('GOFLAGS'), "
+                "os.getenv('GOWORK'), os.getenv('GOFLAGS'), os.getenv('GOENV'), "
                 "{k: os.getenv(k) for k in os.environ['GUARD_KEYS'].split()}]) + '\\n')\n"
                 "if os.getenv('FAIL_FIRST') == '1': sys.exit(17)\n",
                 encoding="utf-8",
@@ -36,7 +36,7 @@ class OfflineRunnerTest(unittest.TestCase):
             fake.chmod(0o755)
             log = Path(tmp, "steps.jsonl")
             env = dict(os.environ, PATH=tmp + os.pathsep + os.environ["PATH"],
-                       GOWORK="unrelated.work", GOFLAGS="-tags=integration",
+                       GOWORK="unrelated.work", GOFLAGS="-tags=integration", GOENV="unrelated.env",
                        GO_LOG=str(log), GUARD_KEYS=" ".join(SWITCHES),
                        FAIL_FIRST=str(int(fail)))
             env.update(dict.fromkeys(SWITCHES, "1"))
@@ -55,9 +55,10 @@ class OfflineRunnerTest(unittest.TestCase):
             (["test", "-race", "-count=1", "./..."], "binance/official"),
             (["vet", "./..."], "binance/official"),
         ])
-        for _, _, work, flags, guard in steps:
+        for _, _, work, flags, goenv, guard in steps:
             self.assertEqual(work, "off")
             self.assertEqual(flags, "")
+            self.assertEqual(goenv, "off")
             self.assertEqual(guard, dict.fromkeys(SWITCHES))
 
     def test_failure_stops_the_remaining_suite(self):
