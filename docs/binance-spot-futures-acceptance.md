@@ -5,24 +5,25 @@ This record distinguishes matching an official inventory, exercising a local fix
 | Surface | Inventory evidence | Independent offline checks | External evidence |
 | --- | --- | --- | --- |
 | Spot REST | 47/47 current documented method/path pairs in the pinned Spot Markdown (retired OCO excluded) | Public ping, clock, exchange rules, book and candle data; HMAC account/balance/fills; nonmatching `order/test` with/without commission calculation; typed filter rejection. `exchangeInfo` filters and newer capability flags have additional fixtures. | Public Testnet ping/time/exchangeInfo/depth passed with no API key. |
-| Spot JSON WebSocket API and streams | Native queries cover most common operations; see [Spot WebSocket scope](spot-ws-acceptance.md) for current delegated methods and FIX/SBE gaps. | Ed25519 signature, subscription ID zero, ping/pong, private event demultiplexing, pending response and terminal server shutdown; representative official adapter RPC and combined market streams. | Public Testnet JSON WebSocket ping/time also passed anonymously. It does not validate an authenticated session or account permissions. |
+| Spot JSON WebSocket API and streams | Native queries plus keep-priority amend, OPO and OPOCO; see [Spot WebSocket scope](spot-ws-acceptance.md) for the remaining transport gaps. | Ed25519 signature, subscription ID zero, ping/pong, private event demultiplexing, pending response and terminal server shutdown; representative official adapter RPC and combined market streams. | Public Testnet JSON WebSocket ping/time also passed anonymously. It does not validate an authenticated session or account permissions. |
 | USD-M Futures REST | 95/95 method/path pairs in the pinned Go connector REST inventories including Convert; deprecated legacy routes are not counted. | Time/order book, independent HMAC and decimal/ID precision, balances and positions, success and API error paths for nonmatching `order/test`. | Public Demo time and depth passed with no API key. Authenticated Demo account-read is separately gated and was not run. |
-| USD-M JSON WebSocket API and streams | 21 native API request/session bindings; typed public and private event paths and fixed combined subscriptions. | JSON types, HMAC/Ed25519, routing, ping/pong, cancellation and listen-key expiry from the native fixtures. | No external authenticated session, mutable order or fund movement tested. |
+| USD-M JSON WebSocket API and streams | 21 native API request/session bindings; typed public and private event paths, fixed combined subscriptions, and five native dynamic market-stream controls. | JSON types, HMAC/Ed25519, routing, ping/pong, cancellation and listen-key expiry; separate dynamic fixtures cover routed raw streams, reply order, limits, and heartbeat. | No external authenticated session, mutable order or fund movement tested. |
 | COIN-M REST | 70/70 method/path and exposed request parameter names match the pinned official Go connector (transport signing fields excluded). | Independent public depth, API-key historical trades and listen-key, signed balances, order query, simulated order operations, status/precision and no hidden retry. | Public Testnet ping/time/exchangeInfo passed without credentials. |
-| COIN-M JSON WebSocket API and streams | 12 native WS RPC methods in the pinned official client; 19 public market topic families plus the published all-symbol mark stream. | Exact method/JSON types, signed order mock, API-key-only lifecycle, public stream routing, and private ordered event forwarding, expiry, cancellation and key redaction on localhost. | No authenticated COIN-M or production sessions were used. |
+| COIN-M JSON WebSocket API and streams | 12 native WS RPC methods in the pinned official client; 19 public market topic families plus the published all-symbol mark stream. | Exact method/JSON types, signed order mock, API-key-only lifecycle, public stream routing, fixed 1,024-name boundary and mixed-market ticker payloads, and private ordered event forwarding, expiry, cancellation and key redaction on localhost. | No authenticated COIN-M or production sessions were used. |
 
 ## How to reproduce
 
-Offline (default, no exchange calls):
+Offline (Go 1.26 or later for the optional adapter; no exchange calls):
 
 ```sh
-go test -race -count=1 ./...
-go vet ./...
-(cd binance/official && GOWORK=off go test -race -count=1 ./spot)
-go test -tags integration ./binance_test/... ./trongrid
+tools/binance-acceptance/offline.sh
 ```
 
-The tagged command above assumes no opt-in variables are set. It keeps legacy credential files and production endpoints out of the verification path. Use the pinned docs from the [source inventory](binance-sources.md) to reproduce static route counts. For Spot, `python3 -B tools/binance-catalog/spot_rest.py <pinned-rest-api.md>` verifies the method/path set.
+This runs the root and optional modules separately (race tests and vet), and runs the
+integration-tagged test packages with all external opt-ins and Demo credentials
+unset, even if they were exported by the caller. Go may still download toolchains
+or modules on a cold cache. To test the root module on the minimum supported Go
+version, run `GOTOOLCHAIN=go1.25.0 go test -count=1 ./...` separately. Use the pinned docs from the [source inventory](binance-sources.md) to reproduce static route counts. For Spot, `python3 -B tools/binance-catalog/spot_rest.py <pinned-rest-api.md>` verifies the method/path set.
 
 Credential-free public smoke is optional and allows no new order, cancellation, amendment, or private account query:
 
@@ -35,3 +36,31 @@ COIN_GO_COINM_TESTNET_READONLY=1 go test -tags integration ./binance_test/coinm 
 Authenticated USD-M account reads are not part of the smoke above. They explicitly require Demo-only keys and a separate opt-in; legacy environment variables are not reused. Missing access, real credential/signature permutations, live order scenarios, and full FIX/SBE acceptance remain separate work. There is no automatic switch to production when test infrastructure is unavailable.
 
 Binance's COIN-M WebSocket examples disagree on order quantity wire types. The native `order.place` follows the documented numeric JSON frame using exact decimal text for the number and HMAC; prices stay strings. This does not settle the conflicting modify/algo samples or imply authenticated Testnet verification.
+
+## Protocol boundaries
+
+- **Spot JSON market-stream controls, JSON WebSocket API and SBE are different transports.**
+  Successful JSON WebSocket API ping/time is not a check for dynamic market subscriptions
+  on the stream host, nor for decoding SBE. Binance documents
+  [SBE market streams](https://github.com/binance/binance-spot-api-docs/blob/master/sbe-market-data-streams.md)
+  with an Ed25519 key sent in the handshake, JSON subscription/control frames, and binary
+  data with a distinct schema and microsecond timestamps. SBE market streaming, REST SBE,
+  and WebSocket API SBE are not covered by this acceptance.
+- **FIX is a separate TLS session protocol.** Binance's
+  [FIX documentation](https://github.com/binance/binance-spot-api-docs/blob/master/fix-api.md)
+  separates Market Data, Drop Copy, and Order Entry. Even Market Data needs an Ed25519
+  key with an appropriate FIX permission. FIX framing, logon, and session recovery are
+  not implemented or accepted here; passing REST or WebSocket fixtures does not cover them.
+
+- **COIN-M and Options:** Both document dynamic market-stream controls, but the
+  native packages currently implement fixed URL subscriptions. The optional
+  adapter exposes subscribe, unsubscribe and list for COIN-M and separately for
+  Options public and market routes. The
+  [COIN-M product guide](https://developers.binance.com/en/docs/products/derivatives-trading-coin-futures/websocket-market-streams/Live-Subscribing-Unsubscribing-to-streams)
+  uses numeric request IDs; the
+  [COIN-M catalog](https://developers.binance.com/en/docs/catalog/core-trading-derivatives-trading-coin-m-futures/api/ws-streams)
+  shows string IDs. No server conclusion is inferred from the local fixed-route
+  fixtures. Options public and market controls use their own routes, not the COIN-M host.
+  Native Options implements the REST listen-key lifecycle but not private push; the
+  [Options private route](https://developers.binance.com/en/docs/products/derivatives-trading-options/user-data-streams)
+  is distinct from public and market routes.
