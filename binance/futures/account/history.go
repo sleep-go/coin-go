@@ -2,9 +2,10 @@ package account
 
 import (
 	"context"
+	"net/http"
+
 	"github.com/sleep-go/coin-go/binance"
 	"github.com/sleep-go/coin-go/pkg/utils"
-	"net/http"
 )
 
 // DownloadJob contains the USDⓈ-M download job result.

@@ -2,9 +2,10 @@ package stream
 
 import (
 	"context"
+	"net/http"
+
 	"github.com/sleep-go/coin-go/binance"
 	"github.com/sleep-go/coin-go/pkg/utils"
-	"net/http"
 )
 
 // ListenKey contains the USDⓈ-M listen key result.

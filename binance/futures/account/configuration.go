@@ -3,9 +3,10 @@ package account
 import (
 	"context"
 	"encoding/json"
+	"net/http"
+
 	"github.com/sleep-go/coin-go/binance"
 	"github.com/sleep-go/coin-go/pkg/utils"
-	"net/http"
 )
 
 // AccountConfig contains the USDⓈ-M account config result.
@@ -60,7 +61,7 @@ type OrderRateLimit struct {
 	Limit         int64  `json:"limit"`
 }
 
-// FeeBurnResult contains the USDⓈ-M fee burn result result.
+// FeeBurnResult contains the USDⓈ-M fee burn result.
 type FeeBurnResult struct {
 	Code int64  `json:"code"`
 	Msg  string `json:"msg"`

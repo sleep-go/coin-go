@@ -3,18 +3,19 @@ package trading
 import (
 	"context"
 	"encoding/json"
+	"net/http"
+
 	"github.com/sleep-go/coin-go/binance"
 	"github.com/sleep-go/coin-go/pkg/utils"
-	"net/http"
 )
 
-// PositionModeResult contains the USDⓈ-M position mode result result.
+// PositionModeResult contains the USDⓈ-M position mode result.
 type PositionModeResult struct {
 	Code int64  `json:"code"`
 	Msg  string `json:"msg"`
 }
 
-// LeverageResult contains the USDⓈ-M leverage result result.
+// LeverageResult contains the USDⓈ-M leverage result.
 type LeverageResult struct {
 	Leverage         int64  `json:"leverage"`
 	MaxNotionalValue string `json:"maxNotionalValue"`

@@ -2,9 +2,10 @@ package trading
 
 import (
 	"context"
+	"net/http"
+
 	"github.com/sleep-go/coin-go/binance"
 	"github.com/sleep-go/coin-go/pkg/utils"
-	"net/http"
 )
 
 // OpenOrder contains the USDⓈ-M open order result.

@@ -2,12 +2,13 @@ package market
 
 import (
 	"context"
+	"net/http"
+
 	"github.com/sleep-go/coin-go/binance"
 	"github.com/sleep-go/coin-go/pkg/utils"
-	"net/http"
 )
 
-// ADLRisk contains the USDⓈ-M adlrisk result.
+// ADLRisk contains the USDⓈ-M auto-deleveraging risk.
 type ADLRisk struct {
 	Symbol     string `json:"symbol"`
 	AdlRisk    string `json:"adlRisk"`
@@ -39,7 +40,7 @@ type InsuranceAsset struct {
 	UpdateTime    int64  `json:"updateTime"`
 }
 
-// RPIDepth contains the USDⓈ-M rpidepth result.
+// RPIDepth contains the USDⓈ-M retail price improvement depth.
 type RPIDepth struct {
 	LastUpdateID    int64      `json:"lastUpdateId"`
 	EventTime       int64      `json:"E"`
