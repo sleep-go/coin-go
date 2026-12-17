@@ -56,3 +56,22 @@ func writeWSPending(req *binance.Request, prefix string, p PendingOrder) error {
 	}
 	return nil
 }
+
+// WSPlaceOPOCO submits a working order plus two pending OCO legs via the Spot
+// JSON WebSocket API. On production clients this places live orders.
+func WSPlaceOPOCO(ctx context.Context, c *binance.Client, p OPOCOParams) (*OPOResponse, error) {
+	req, err := newWSOPORequest(p.OPOBase, "orderList.place.opoco")
+	if err != nil {
+		return nil, err
+	}
+	if p.PendingAbove.Type == "" {
+		return nil, errors.New("binance: OPOCO requires pending-above type")
+	}
+	if err := writeWSPending(req, "pendingAbove", p.PendingAbove); err != nil {
+		return nil, err
+	}
+	if err := writeWSPending(req, "pendingBelow", p.PendingBelow); err != nil {
+		return nil, err
+	}
+	return wsjson.Result[*OPOResponse](ctx, c, req)
+}
