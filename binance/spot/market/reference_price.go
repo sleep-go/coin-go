@@ -24,11 +24,11 @@ type ReferencePrice struct {
 }
 
 // NewReferencePrice creates a public Spot reference-price request.
-
 func NewReferencePrice(client *binance.Client, symbol string) *ReferencePrice {
 	return &ReferencePrice{client: client, symbol: symbol}
 }
 
+// Call sends the request and decodes the current price.
 func (r *ReferencePrice) Call(ctx context.Context) (*ReferencePriceResponse, error) {
 	req := &binance.Request{Method: http.MethodGet, Path: "/api/v3/referencePrice"}
 	req.SetParam("symbol", r.symbol)
@@ -58,7 +58,6 @@ type ReferencePriceCalculation struct {
 }
 
 // NewReferencePriceCalculation creates a public Spot reference-price calculation request.
-
 func NewReferencePriceCalculation(client *binance.Client, symbol string) *ReferencePriceCalculation {
 	return &ReferencePriceCalculation{client: client, symbol: symbol}
 }
@@ -69,6 +68,7 @@ func (r *ReferencePriceCalculation) SetSymbolStatus(status string) *ReferencePri
 	return r
 }
 
+// Call sends the request and decodes the calculation details.
 func (r *ReferencePriceCalculation) Call(ctx context.Context) (*ReferencePriceCalculationResponse, error) {
 	req := &binance.Request{Method: http.MethodGet, Path: "/api/v3/referencePrice/calculation"}
 	req.SetParam("symbol", r.symbol)
