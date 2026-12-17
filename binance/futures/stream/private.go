@@ -121,9 +121,11 @@ type OrderTradeUpdate struct {
 
 // UserOrder preserves the order identifiers and amounts in an order update.
 type UserOrder struct {
-	Symbol             string `json:"s"`
-	ClientOrderID      string `json:"c"`
-	OrderID            int64  `json:"i"`
+	Symbol        string `json:"s"`
+	ClientOrderID string `json:"c"`
+	OrderID       int64  `json:"i"`
+	// ModifyID is a string in AMENDMENT events and absent otherwise.
+	ModifyID           string `json:"M,omitempty"`
 	TradeID            int64  `json:"t"`
 	Side               string `json:"S"`
 	Type               string `json:"o"`

@@ -24,7 +24,7 @@ type AllOrders interface {
 // 如设置 orderId , 订单量将 >= orderId。否则将返回最新订单。
 // 一些历史订单 cummulativeQuoteQty < 0, 是指数据此时不存在。
 // 如果设置 startTime 和 endTime, orderId 就不需要设置。
-// startTime和endTime之间的时间不能超过 24 小时。
+// 查询区间须小于 7 天；默认查最近 7 天。
 type allOrdersRequest struct {
 	*binance.Client
 	symbol    string
@@ -35,20 +35,22 @@ type allOrdersRequest struct {
 }
 
 type allOrdersResponse struct {
-	AvgPrice                string                 `json:"avgPrice"`                // 平均成交价
-	ClientOrderId           string                 `json:"clientOrderId"`           // 用户自定义的订单号
-	CumQuote                string                 `json:"cumQuote"`                // 成交金额
-	ExecutedQty             string                 `json:"executedQty"`             // 成交量
-	OrderId                 int                    `json:"orderId"`                 // 系统订单号
-	OrigQty                 string                 `json:"origQty"`                 // 原始委托数量
-	OrigType                enums.OrderType        `json:"origType"`                // 触发前订单类型
-	Price                   string                 `json:"price"`                   // 委托价格
-	ReduceOnly              bool                   `json:"reduceOnly"`              // 是否仅减仓
-	Side                    enums.SideType         `json:"side"`                    // 买卖方向
-	PositionSide            enums.PositionSideType `json:"positionSide"`            // 持仓方向
-	Status                  enums.StatusType       `json:"status"`                  // 订单状态
-	StopPrice               string                 `json:"stopPrice"`               // 触发价，对`TRAILING_STOP_MARKET`无效
-	ClosePosition           bool                   `json:"closePosition"`           // 是否条件全平仓
+	AvgPrice                string                 `json:"avgPrice"`      // 平均成交价
+	ClientOrderId           string                 `json:"clientOrderId"` // 用户自定义的订单号
+	CumBase                 string                 `json:"cumBase"`
+	CumQuote                string                 `json:"cumQuote"`      // 成交金额
+	ExecutedQty             string                 `json:"executedQty"`   // 成交量
+	OrderId                 int                    `json:"orderId"`       // 系统订单号
+	OrigQty                 string                 `json:"origQty"`       // 原始委托数量
+	OrigType                enums.OrderType        `json:"origType"`      // 触发前订单类型
+	Price                   string                 `json:"price"`         // 委托价格
+	ReduceOnly              bool                   `json:"reduceOnly"`    // 是否仅减仓
+	Side                    enums.SideType         `json:"side"`          // 买卖方向
+	PositionSide            enums.PositionSideType `json:"positionSide"`  // 持仓方向
+	Status                  enums.StatusType       `json:"status"`        // 订单状态
+	StopPrice               string                 `json:"stopPrice"`     // 触发价，对`TRAILING_STOP_MARKET`无效
+	ClosePosition           bool                   `json:"closePosition"` // 是否条件全平仓
+	Pair                    string                 `json:"pair"`
 	Symbol                  string                 `json:"symbol"`                  // 交易对
 	Time                    int64                  `json:"time"`                    // 订单时间
 	TimeInForce             enums.TimeInForceType  `json:"timeInForce"`             // 有效方法
@@ -98,7 +100,7 @@ func (o *allOrdersRequest) Call(ctx context.Context) (body []*allOrdersResponse,
 		Path:   consts.FApiTradingAllOrders,
 	}
 	req.SetNeedSign(true)
-	req.SetParam("symbol", o.symbol)
+	req.SetOptionalParam("symbol", o.symbol)
 	req.SetOptionalParam("limit", o.limit)
 	req.SetOptionalParam("orderId", o.orderId)
 	req.SetOptionalParam("startTime", o.startTime)
