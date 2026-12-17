@@ -61,3 +61,6 @@ Binance's COIN-M WebSocket examples disagree on order quantity wire types. The n
   [COIN-M catalog](https://developers.binance.com/en/docs/catalog/core-trading-derivatives-trading-coin-m-futures/api/ws-streams)
   shows string IDs. No server conclusion is inferred from the local fixed-route
   fixtures. Options public and market controls use their own routes, not the COIN-M host.
+  Native Options implements the REST listen-key lifecycle but not private push; the
+  [Options private route](https://developers.binance.com/en/docs/products/derivatives-trading-options/user-data-streams)
+  is distinct from public and market routes.
