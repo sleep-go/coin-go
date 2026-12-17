@@ -135,6 +135,17 @@ func (c *Client) readWSAPI(conn *websocket.Conn) {
 			}
 			continue
 		}
+		// Connection notices are not account events and have no subscription ID.
+		if len(response.Id) == 0 && len(response.Event) > 0 {
+			var event struct {
+				Type      string `json:"e"`
+				EventTime int64  `json:"E"`
+			}
+			if json.Unmarshal(response.Event, &event) == nil && event.Type == "serverShutdown" {
+				c.closeWSAPI(ErrWSServerShutdown)
+				return
+			}
+		}
 		// Unsolicited events and server errors may carry no ID or a
 		// different ID type. This client only issues string IDs.
 		var id string
