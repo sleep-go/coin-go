@@ -15,7 +15,7 @@ See [the pinned catalog and upstream inventory](binance-sources.md). Treat the f
 | USDⓈ-M | 95 REST method/path pairs in the pinned Go SDK (91 across account/market/trade/listen key/portfolio plus 4 Convert); typed JSON public/market stream families | Combined/dynamic subscriptions, private event streams and WS API need separate reconciliation. |
 | Convert | All nine Spot Convert REST routes in the pinned official Go connector, using exact decimal strings for amounts | Local signed/unsigned wire fixtures for all nine. No live conversion or cancellation. |
 | COIN-M / Options | 70 and 44 typed REST operations, respectively, from checked-in wire manifests | Tests exercise each documented method/path in the manifest against fake transport; contract examples are sampled. WS and live behavior are separate. |
-| Wallet / Margin | 35 Wallet Account/Asset/Capital routes, plus 22 Margin account, ledger, fee, market and risk queries | Wallet Travel Rule and Margin borrowing, transfers and trading still need separate coverage. No fund movement was performed. |
+| Wallet / Margin | 35 Wallet Account/Asset/Capital routes, plus 33 Margin account, market/risk, borrowing/repayment and transfer-query routes | Wallet Travel Rule and Margin trading and streams still need separate coverage. No fund movement was performed. |
 | Fiat | Three read-only history/order-detail routes | Fiat payment initiation is not covered by native code. |
 | Pay / C2C / Rebate | One signed transaction-history route in each product | Local mock verification only. These are history APIs, not payment or order execution SDKs. |
 
