@@ -274,6 +274,10 @@ func wsAPIParams(query map[string][]string, numberParams map[string]struct{}) (m
 			continue
 		}
 		value := v[0]
+		if _, numeric := numberParams[k]; numeric {
+			params[k] = json.Number(value)
+			continue
+		}
 		switch k {
 		case "omitZeroBalances", "computeCommissionRates", "returnRateLimits", "showPermissionSets":
 			if value != "true" && value != "false" {
@@ -309,11 +313,7 @@ func wsAPIParams(query map[string][]string, numberParams map[string]struct{}) (m
 			}
 			params[k] = symbols
 		default:
-			if _, numeric := numberParams[k]; numeric {
-				params[k] = json.Number(value)
-			} else {
-				params[k] = value
-			}
+			params[k] = value
 		}
 	}
 	return params, nil

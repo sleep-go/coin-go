@@ -48,7 +48,7 @@ func tradeWSFixture(t *testing.T, serve func(*websocket.Conn)) (*binance.Client,
 func confirmOrderWSSignature(t *testing.T, m orderWSMessage, fields string) {
 	t.Helper()
 	mac := hmac.New(sha256.New, []byte("test-secret"))
-	fmt.Fprint(mac, "apiKey=fixture&"+fields+"&timestamp="+string(m.Params["timestamp"]))
+	fmt.Fprint(mac, "apiKey=fixture&"+strings.ReplaceAll(fields, "@TIMESTAMP@", string(m.Params["timestamp"])))
 	if string(m.Params["apiKey"]) != `"fixture"` || string(m.Params["signature"]) != `"`+hex.EncodeToString(mac.Sum(nil))+`"` {
 		t.Error("request had an invalid signature")
 	}
@@ -65,7 +65,7 @@ func TestWSAmendKeepPriority(t *testing.T) {
 			if m.Method != "order.amend.keepPriority" || string(m.Params["orderId"]) != "9007199254740993" || string(m.Params["newQty"]) != `"0.00000000000001"` {
 				t.Errorf("unexpected amend request: %s", m.Method)
 			}
-			confirmOrderWSSignature(t, m, "newQty=0.00000000000001&orderId=9007199254740993&symbol=BTCUSDT")
+			confirmOrderWSSignature(t, m, "newQty=0.00000000000001&orderId=9007199254740993&symbol=BTCUSDT&timestamp=@TIMESTAMP@")
 			reply := map[string]any{"id": m.ID, "status": 200, "result": map[string]any{"executionId": 7, "amendedOrder": map[string]any{"orderId": int64(9007199254740993), "qty": "0.00000000000001"}}}
 			if i == 1 {
 				delete(reply, "result")
