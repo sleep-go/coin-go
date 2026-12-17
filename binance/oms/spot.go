@@ -39,7 +39,7 @@ func spotForUser[T any](ctx context.Context, c *binance.Client, op, agentCode st
 		var zero T
 		return zero, fmt.Errorf("binance oms: expected a Spot API agent code without spaces")
 	}
-	return spotRead[T](ctx, c, spotRequest(op).SetParam("apiAgentCode", agentCode))
+	return signedRead[T](ctx, c, spotRequest(op).SetParam("apiAgentCode", agentCode))
 }
 
 // SpotHistoryFilter uses Unix milliseconds. Kickback permits omitted fields;
@@ -79,7 +79,7 @@ func SpotKickback(ctx context.Context, c *binance.Client, f SpotHistoryFilter) (
 	if f.StartTime < 0 || f.EndTime < 0 || f.StartTime > 0 && f.EndTime > 0 && f.EndTime < f.StartTime || f.Limit < 0 || f.Limit > 1000 {
 		return nil, fmt.Errorf("binance oms: invalid kickback range or limit")
 	}
-	return spotRead[[]SpotKickbackRow](ctx, c, spotRequest("kickback/recentRecord").
+	return signedRead[[]SpotKickbackRow](ctx, c, spotRequest("kickback/recentRecord").
 		SetOptionalParam("startTime", f.StartTime).SetOptionalParam("endTime", f.EndTime).SetOptionalParam("limit", f.Limit))
 }
 
@@ -93,7 +93,7 @@ func SpotPartnerRebate(ctx context.Context, c *binance.Client, f SpotHistoryFilt
 	if strings.ContainsFunc(customerID, unicode.IsSpace) {
 		return nil, fmt.Errorf("binance oms: expected a customer ID without spaces")
 	}
-	return spotRead[[]SpotPartnerRebateRow](ctx, c, spotRequest("rebate/recentRecord").
+	return signedRead[[]SpotPartnerRebateRow](ctx, c, spotRequest("rebate/recentRecord").
 		SetParam("startTime", f.StartTime).SetParam("endTime", f.EndTime).SetParam("limit", f.Limit).SetOptionalParam("customerId", customerID))
 }
 
@@ -101,7 +101,7 @@ func spotRequest(operation string) *binance.Request {
 	return (&binance.Request{Method: http.MethodGet, Path: "/sapi/v1/apiReferral/" + operation}).SetNeedSign(true)
 }
 
-func spotRead[T any](ctx context.Context, c *binance.Client, req *binance.Request) (T, error) {
+func signedRead[T any](ctx context.Context, c *binance.Client, req *binance.Request) (T, error) {
 	var zero T
 	if c == nil || c.APIKey == "" {
 		return zero, fmt.Errorf("binance oms: API key required")

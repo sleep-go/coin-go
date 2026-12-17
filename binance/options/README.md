@@ -1,6 +1,6 @@
 # Binance Options market streams
 
-Use `options.MarketStreams{}` without credentials. Each method serves one
+Use `options.MarketStreams{}` without credentials. Each callback method serves one
 connection and returns when the server closes normally, the context is canceled,
 or an error occurs. The connection is capped at 24 hours, and you can use a
 shorter context deadline. Handlers run synchronously; return an error to stop
@@ -15,6 +15,26 @@ processing. There is no automatic reconnect or local order-book reconstruction.
 See the official [connection guide](https://developers.binance.com/en/docs/products/derivatives-trading-options/websocket-market-streams/Connect),
 [public catalog](https://developers.binance.com/en/docs/catalog/core-trading-derivatives-trading-options/api/ws-streams/public),
 and [market catalog](https://developers.binance.com/en/docs/catalog/core-trading-derivatives-trading-options/api/ws-streams/market).
+
+## Live subscription controls
+
+Use `(options.MarketStreams{}).OpenSubscriptions(ctx, options.PublicRoute)`
+or `options.MarketRoute` for an initially empty combined connection. Defer
+`session.Close()` and drain `session.Events()` continuously. Use the catalog's
+wire names (e.g. `btc-270123-126000-c@optionTrade` on public,
+`btcusdt@optionMarkPrice` on market). Decode `event.Data` with `json.Unmarshal`
+into `options.TradeEvent` or `[]options.MarkPriceEvent`, respectively.
+`event.Stream` is empty in raw mode.
+
+`Subscribe`, `Unsubscribe`, `Subscriptions`, `SetCombined` and `Combined` are
+[serialized commands](https://developers.binance.com/en/docs/products/derivatives-trading-options/websocket-market-streams/Live-Subscribing-Unsubscribing-to-streams)
+with separate contexts and numeric IDs. Acknowledgments do not enter the
+event queue. Use deadlines: canceling an in-flight command closes the session
+because the server may have applied it. The client enforces 200 active streams
+per connection; callers must respect the 10 incoming messages/second server
+limit. Automatic ping responses are enabled. Check `session.Err()` after
+the event channel closes, including for `ErrSubscriptionOverflow` if the
+256-event buffer filled. No retry or subscription replay occurs.
 
 ## Private events
 

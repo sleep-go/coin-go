@@ -64,3 +64,35 @@ func TestCOINMFixedCombinedRespectsStreamCount(t *testing.T) {
 		}
 	}
 }
+
+func TestCOINMAllMarkPricesMixedMarkets(t *testing.T) {
+	// Independent synthetic D.6 fixture: dstream can carry both markets.
+	// Price and settlement estimates must not round-trip through float64.
+	const snapshot = `[
+		{"e":"markPriceUpdate","s":"BTCUSDT","st":1,"p":"65321.1200","i":"65320.8500","r":"-0.00001000","T":1810000000000},
+		{"e":"markPriceUpdate","s":"BTCUSD_PERP","st":2,"p":"65322.123456789012345000","P":"65325.000000000000000001","r":"0.00001000","T":1810000000000}
+	]`
+	for _, tc := range []struct {
+		path string
+		fast bool
+	}{
+		{"/ws/!markPrice@arr", false},
+		{"/ws/!markPrice@arr@1s", true},
+	} {
+		t.Run(tc.path, func(t *testing.T) {
+			derivtest.CheckStream(t, tc.path, snapshot,
+				func(ctx context.Context, base string, handle func([]MarkPriceEvent) error) error {
+					return (MarketStreams{BaseURL: base}).AllMarkPrices(ctx, tc.fast, handle)
+				},
+				func(events []MarkPriceEvent) bool {
+					return len(events) == 2 &&
+						events[0].Symbol == "BTCUSDT" && events[0].SymbolType == 1 &&
+						events[0].MarkPrice == "65321.1200" && events[0].IndexPrice == "65320.8500" &&
+						events[0].FundingRate == "-0.00001000" && events[0].NextFundingTime == 1810000000000 &&
+						events[1].Symbol == "BTCUSD_PERP" && events[1].SymbolType == 2 &&
+						events[1].MarkPrice == "65322.123456789012345000" &&
+						events[1].EstimatedSettlementPrice == "65325.000000000000000001"
+				})
+		})
+	}
+}

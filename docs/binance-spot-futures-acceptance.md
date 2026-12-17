@@ -9,7 +9,7 @@ This record distinguishes matching an official inventory, exercising a local fix
 | USD-M Futures REST | 95/95 method/path pairs in the pinned Go connector REST inventories including Convert; deprecated legacy routes are not counted. | Time/order book, independent HMAC and decimal/ID precision, balances and positions, success and API error paths for nonmatching `order/test`. | Public Demo time and depth passed with no API key. Authenticated Demo account-read is separately gated and was not run. |
 | USD-M JSON WebSocket API and streams | 21 native API request/session bindings; typed public and private event paths, fixed combined subscriptions, and five native dynamic market-stream controls. | JSON types, HMAC/Ed25519, routing, ping/pong, cancellation and listen-key expiry; separate dynamic fixtures cover routed raw streams, reply order, limits, and heartbeat. A mixed futures ticker fixture checks pair symbol, product discriminator and decimal precision. | No external authenticated session, mutable order or fund movement tested. |
 | COIN-M REST | 70/70 method/path and exposed request parameter names match the pinned official Go connector (transport signing fields excluded). | Independent public depth, API-key historical trades and listen-key, signed balances, order query, simulated order operations, status/precision and no hidden retry. | Public Testnet ping/time/exchangeInfo passed without credentials. |
-| COIN-M JSON WebSocket API and streams | 12 native WS RPC methods in the pinned official client; 19 public market topic families plus the published all-symbol mark stream. | Exact method/JSON types, signed order mock, API-key-only lifecycle, public stream routing, fixed 1,024-name boundary and mixed-market ticker payloads, and private ordered event forwarding, expiry, cancellation and key redaction on localhost. | No authenticated COIN-M or production sessions were used. |
+| COIN-M JSON WebSocket API and streams | 12 native WS RPC methods in the pinned official client; 19 public market topic families plus the published all-symbol mark stream. | Exact method/JSON types, signed order mock, API-key-only lifecycle, public stream routing, fixed 1,024-name boundary, and mixed-market ticker and mark-price payloads, and private ordered event forwarding, expiry, cancellation and key redaction on localhost. | No authenticated COIN-M or production sessions were used. |
 
 ## How to reproduce
 
@@ -52,17 +52,17 @@ Binance's COIN-M WebSocket examples disagree on order quantity wire types. The n
   key with an appropriate FIX permission. FIX framing, logon, and session recovery are
   not implemented or accepted here; passing REST or WebSocket fixtures does not cover them.
 
-- **COIN-M and Options:** Both document dynamic market-stream controls, but the
-  native packages currently implement fixed URL subscriptions. The optional
-  adapter exposes subscribe, unsubscribe and list for COIN-M and separately for
-  Options public and market routes. The
+- **COIN-M and Options:** Native Options offers both fixed URL subscriptions and
+  five dynamic controls on either public route. The native COIN-M package uses
+  fixed URL subscriptions; the optional adapter presents COIN-M subscribe,
+  unsubscribe and list, without resolving actual server compatibility. The
   [COIN-M product guide](https://developers.binance.com/en/docs/products/derivatives-trading-coin-futures/websocket-market-streams/Live-Subscribing-Unsubscribing-to-streams)
   uses numeric request IDs; the
   [COIN-M catalog](https://developers.binance.com/en/docs/catalog/core-trading-derivatives-trading-coin-m-futures/api/ws-streams)
   shows string IDs. No server conclusion is inferred from the local fixed-route
   fixtures. Options public and market controls use their own routes, not the COIN-M host.
   The [Options public connection guide](https://developers.binance.com/en/docs/products/derivatives-trading-options/websocket-market-streams/Connect)
-  documents a 200-stream limit; loopback verifies that boundary for both public routes.
+  documents a 200-stream limit; loopback verifies that boundary for fixed and dynamic subscriptions, reply handling, and delivery of market frames distinct from control replies.
   Native Options private push uses the distinct
   [private route](https://developers.binance.com/en/docs/products/derivatives-trading-options/user-data-streams)
   and the Options REST key lifecycle. Local tests cover the wrapped account event and
