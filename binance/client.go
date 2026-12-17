@@ -186,7 +186,17 @@ func (c *Client) Do(ctx context.Context, r *Request) (*http.Response, error) {
 		c.Debugf("could not build REST request")
 		return nil, err
 	}
-	resp, err := c.HTTPClient.Do(request)
+	httpClient := c.HTTPClient
+	// A redirect may replay a credentialed request to another endpoint.
+	// Return the original response without mutating a caller-owned client.
+	if r.needSign || c.APIKey != "" {
+		copy := *httpClient
+		copy.CheckRedirect = func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		}
+		httpClient = &copy
+	}
+	resp, err := httpClient.Do(request)
 	// net/http attaches the full request URL to failures. Hide signed
 	// query parameters without losing the transport error or its cause.
 	if transportErr, ok := err.(*url.Error); ok && r.needSign {
