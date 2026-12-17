@@ -28,7 +28,7 @@ func (t *timeRequest) Call(ctx context.Context) (body *timeResponse, err error) 
 	}
 	res, err := t.Client.Do(ctx, r)
 	if err != nil {
-		t.Debugf("pingRequest response err: %v", err)
+		t.Debugf("timeRequest response err: %v", err)
 		return nil, err
 	}
 	return utils.ParseHttpResponse[*timeResponse](res)

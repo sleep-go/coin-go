@@ -1,7 +1,6 @@
 package binance
 
 import (
-	"bytes"
 	"context"
 	"crypto"
 	"crypto/ed25519"
@@ -10,8 +9,12 @@ import (
 	"encoding/pem"
 	"fmt"
 	"log"
+	"maps"
 	"net/http"
+	"net/url"
 	"os"
+	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/gorilla/websocket"
@@ -30,11 +33,12 @@ type Client struct {
 	TimeOffset     int64
 	Debug          bool
 	PrivateKey     crypto.Signer
-	conn           *websocket.Conn
+	conn           atomic.Pointer[websocket.Conn]
 	dialer         *websocket.Dialer
 	IsCombined     bool
 	IsFast         bool // 更新速度更快： 100ms
 	Timezone       string
+	wsAPI          *wsAPIState
 	ReqResponseMap map[string]chan []byte
 }
 
@@ -110,52 +114,51 @@ func NewED25519Client(apiKey, privateKeyPath string, baseURL ...string) *Client 
 	}
 }
 func (c *Client) request(ctx context.Context, r *Request) (*http.Request, error) {
-	r.header = http.Header{}
-	r.header.Set("X-MBX-APIKEY", c.APIKey)
-	r.header.Set("Content-Type", "application/x-www-form-urlencoded")
-	//获取 query url
-	queryString := r.query.Encode()
-	//获取body
-	bodyString := r.form.Encode()
+	// 每次请求独立生成签名，避免重试时将上次的签名计入待签名内容。
+	query := r.query
+	body := r.form.Encode()
 	if r.needSign {
-		r.SetOptionalParam("recvWindow", c.TimeOffset)
-		r.SetParam("timestamp", time.Now().UnixMilli())
-		//获取 query url
-		queryString = r.query.Encode()
-		//获取body
-		bodyString = r.form.Encode()
-		r.body = &bytes.Buffer{}
-		r.body = bytes.NewBufferString(bodyString)
-		//设置签名参数
-		raw := fmt.Sprintf("%s%s", queryString, bodyString)
-		if c.SecretKey != "" {
-			r.SetParam("signature", signPayload(raw, c.SecretKey))
-		} else if c.PrivateKey != nil {
-			r.SetParam("signature", signPayload(raw, c.PrivateKey))
-		} else {
-			c.Println("signature is empty")
+		signed := Request{query: maps.Clone(r.query)}
+		signed.query.Del("signature")
+		signed.SetOptionalParam("recvWindow", c.TimeOffset)
+		signed.SetParam("timestamp", time.Now().UnixMilli())
+		raw := signed.query.Encode() + body
+		var signature string
+		switch {
+		case c.SecretKey != "":
+			signature = signPayload(raw, c.SecretKey)
+		case c.PrivateKey != nil:
+			signature = signPayload(raw, c.PrivateKey)
+		default:
+			return nil, fmt.Errorf("binance: signing key required for signed REST request")
 		}
+		if signature == "" {
+			return nil, fmt.Errorf("binance: could not sign REST request with configured key")
+		}
+		signed.SetParam("signature", signature)
+		query = signed.query
 	}
-	//获取请求地址完整路径
-	r.fullURL = fmt.Sprintf("%s%s", c.BaseURL, r.Path)
-	if queryString != "" {
-		r.fullURL = fmt.Sprintf("%s?%s", r.fullURL, r.query.Encode())
+	fullURL := c.BaseURL + r.Path
+	if encoded := query.Encode(); encoded != "" {
+		fullURL += "?" + encoded
 	}
-	req, err := http.NewRequest(r.Method, r.fullURL, r.body)
+	req, err := http.NewRequestWithContext(ctx, r.Method, fullURL, strings.NewReader(body))
 	if err != nil {
-		c.Logger.Println(err)
+		if parseErr, ok := err.(*url.Error); ok {
+			// url.Error includes the full URL, which may contain signed query data.
+			return nil, fmt.Errorf("binance: invalid REST request URL: %w", parseErr.Err)
+		}
 		return nil, err
 	}
-	req = req.WithContext(ctx)
-	req.Header = r.header
-	c.Debugf("r.fullURL:%s", r.fullURL)
-	c.Debugf("query:%s", r.query.Encode())
+	req.Header.Set("X-MBX-APIKEY", c.APIKey)
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	c.Debugf("request: %s %s", req.Method, req.URL.Path)
 	return req, nil
 }
 func (c *Client) Do(ctx context.Context, r *Request) (*http.Response, error) {
 	request, err := c.request(ctx, r)
 	if err != nil {
-		c.Debugf("request err:%v", err)
+		c.Debugf("could not build REST request")
 		return nil, err
 	}
 	return c.HTTPClient.Do(request)
@@ -176,13 +179,20 @@ func loadRsaPrivateKey(path string) (crypto.Signer, error) {
 		return nil, err
 	}
 	block, _ := pem.Decode(privKeyPEM)
+	if block == nil {
+		return nil, fmt.Errorf("failed to decode PEM block containing the key")
+	}
 	switch block.Type {
 	case "PRIVATE KEY":
 		privateKey, err := x509.ParsePKCS8PrivateKey(block.Bytes)
 		if err != nil {
 			return nil, err
 		}
-		return privateKey.(*rsa.PrivateKey), nil
+		key, ok := privateKey.(*rsa.PrivateKey)
+		if !ok {
+			return nil, fmt.Errorf("expected RSA private key, got %T", privateKey)
+		}
+		return key, nil
 	case "RSA PRIVATE KEY":
 		privateKey, err := x509.ParsePKCS1PrivateKey(block.Bytes)
 		if err != nil {
@@ -194,14 +204,16 @@ func loadRsaPrivateKey(path string) (crypto.Signer, error) {
 	}
 }
 
-// loadED25519PrivateKey 加载并解析 PEM 编码的 ECDSA 私钥
+// loadED25519PrivateKey 加载并解析 PEM 编码的 Ed25519 私钥
 func loadED25519PrivateKey(path string) (crypto.Signer, error) {
 	privKeyPEM, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}
 	block, _ := pem.Decode(privKeyPEM)
-	fmt.Println("block.Type", block.Type)
+	if block == nil {
+		return nil, fmt.Errorf("failed to decode PEM block containing the key")
+	}
 	switch block.Type {
 	case "PRIVATE KEY":
 		privateKey, err := x509.ParsePKCS8PrivateKey(block.Bytes)

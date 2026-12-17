@@ -10,9 +10,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"fmt"
-	"io"
 	"log"
-	"net/http"
 	"net/url"
 	"reflect"
 
@@ -22,11 +20,8 @@ import (
 type Request struct {
 	Method   string //请求方法
 	Path     string //请求路径
-	fullURL  string
 	query    url.Values
 	form     url.Values
-	header   http.Header
-	body     io.Reader
 	needSign bool
 }
 
@@ -59,6 +54,8 @@ func (r *Request) SetOptionalParam(key string, value any) *Request {
 	// 使用反射获取实际的值
 	v := reflect.ValueOf(value)
 	switch v.Kind() {
+	case reflect.Invalid:
+		return r
 	case reflect.Ptr:
 		// 如果是指针并且指向 nil，则不设置参数
 		if v.IsNil() {
@@ -69,19 +66,12 @@ func (r *Request) SetOptionalParam(key string, value any) *Request {
 		if value == 0 || value == "" {
 			return r
 		}
-	case reflect.String:
-		if v.String() == "" {
+	case reflect.String, reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
+		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr,
+		reflect.Float32, reflect.Float64:
+		if v.IsZero() {
 			return r
 		}
-	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64, reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
-		if v.Int() == 0 {
-			return r
-		}
-	case reflect.Float32, reflect.Float64:
-		if v.Float() == 0 {
-			return r
-		}
-	default:
 	}
 	// 设置查询参数
 	r.query.Set(key, fmt.Sprintf("%v", value))
@@ -92,9 +82,9 @@ func (r *Request) Reset() *Request {
 	return r
 }
 func signPayload(payload string, privateKey any) string {
-	switch privateKey.(type) {
+	switch key := privateKey.(type) {
 	case string:
-		h := hmac.New(sha256.New, []byte(privateKey.(string)))
+		h := hmac.New(sha256.New, []byte(key))
 		_, err := h.Write([]byte(payload))
 		if err != nil {
 			return ""
@@ -102,14 +92,20 @@ func signPayload(payload string, privateKey any) string {
 		// 计算 HMAC 并将结果转换为十六进制字符串
 		return hex.EncodeToString(h.Sum(nil))
 	case *rsa.PrivateKey:
+		if key == nil || key.N == nil || key.D == nil {
+			return ""
+		}
 		hash := sha256.Sum256([]byte(payload))
-		signature, err := rsa.SignPKCS1v15(rand.Reader, privateKey.(*rsa.PrivateKey), crypto.SHA256, hash[:])
+		signature, err := rsa.SignPKCS1v15(rand.Reader, key, crypto.SHA256, hash[:])
 		if err != nil {
 			return ""
 		}
 		return base64.StdEncoding.EncodeToString(signature)
 	case ed25519.PrivateKey:
-		signature := ed25519.Sign(privateKey.(ed25519.PrivateKey), []byte(payload))
+		if len(key) != ed25519.PrivateKeySize {
+			return ""
+		}
+		signature := ed25519.Sign(key, []byte(payload))
 		return base64.StdEncoding.EncodeToString(signature)
 	default:
 		log.Println(fmt.Errorf("unsupported signing algorithm"))

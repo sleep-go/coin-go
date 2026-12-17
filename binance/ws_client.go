@@ -2,7 +2,9 @@ package binance
 
 import (
 	"encoding/json"
+	"errors"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -50,75 +52,85 @@ func NewWsClient(isCombined, isFast bool, baseURL ...string) *Client {
 }
 
 func (c *Client) Serve(endpoint string, handler messageHandler, exception ErrorHandler) error {
-	if c.dialer == nil {
-		c.dialer = websocket.DefaultDialer
+	dialer := c.dialer
+	if dialer == nil {
+		dialer = websocket.DefaultDialer
 	}
-	conn, _, err := c.dialer.Dial(endpoint, nil)
+	conn, _, err := dialer.Dial(endpoint, nil)
 	if err != nil {
-		panic(err)
+		return err
 	}
 	defer conn.Close()
 	conn.SetReadLimit(655350)
-	c.conn = conn
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		go c.keepAlive(time.Minute)
-		for {
-			mt, message, err := conn.ReadMessage()
-			if err != nil {
-				exception(mt, err)
-				log.Println("read:", err)
-				return
-			}
-			handler(mt, message)
-			log.Println("read:", mt, string(message))
-		}
-	}()
-	return c.waitClose(done, exception)
-}
-func (c *Client) waitClose(done chan struct{}, exception ErrorHandler) error {
+	c.conn.Store(conn)
+	defer c.conn.CompareAndSwap(conn, nil)
+
 	stopCh := make(chan os.Signal, 1)
 	signal.Notify(stopCh, os.Interrupt)
-	select {
-	case <-done:
-		log.Println("websocket closed")
-		return nil
-	case <-stopCh:
-		log.Println("stopCh")
-		err := c.conn.WriteMessage(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseNormalClosure, ""))
+	defer signal.Stop(stopCh)
+
+	// Install the handler before the first read. Only the reader updates deadlines.
+	const timeout = time.Minute
+	conn.SetPongHandler(func(string) error {
+		return conn.SetReadDeadline(time.Now().Add(timeout))
+	})
+	if err := conn.SetReadDeadline(time.Now().Add(timeout)); err != nil {
+		return err
+	}
+	done := make(chan struct{})
+	stopped := make(chan error, 1)
+	go func() {
+		stopped <- streamHeartbeat(conn, timeout/2, done, stopCh)
+		conn.Close()
+	}()
+	for {
+		mt, message, err := conn.ReadMessage()
 		if err != nil {
-			log.Println("write close:", err)
-			exception(websocket.CloseMessage, err)
-			return err
+			close(done)
+			if writeErr := <-stopped; writeErr != nil && !errors.Is(writeErr, net.ErrClosed) && !errors.Is(writeErr, websocket.ErrCloseSent) {
+				if exception != nil {
+					exception(websocket.CloseMessage, writeErr)
+				}
+				return writeErr
+			}
+			if exception != nil {
+				exception(mt, err)
+			} else if !errors.Is(err, net.ErrClosed) && !websocket.IsCloseError(err, websocket.CloseNormalClosure) {
+				return err
+			}
+			return nil
+		}
+		if handler != nil {
+			handler(mt, message)
 		}
 	}
-	return nil
 }
-func (c *Client) keepAlive(timeout time.Duration) {
-	ticker := time.NewTicker(timeout)
-	lastResponse := time.Now()
-	c.conn.SetPongHandler(func(msg string) error {
-		lastResponse = time.Now()
-		return nil
-	})
-	go func() {
-		defer ticker.Stop()
-		for {
-			deadline := time.Now().Add(10 * time.Second)
-			err := c.conn.WriteControl(websocket.PingMessage, []byte{}, deadline)
-			if err != nil {
-				return
-			}
-			<-ticker.C
-			if time.Since(lastResponse) > timeout {
-				return
-			}
+
+func streamHeartbeat(conn *websocket.Conn, interval time.Duration, done <-chan struct{}, stop <-chan os.Signal) error {
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		if err := conn.WriteControl(websocket.PingMessage, nil, time.Now().Add(10*time.Second)); err != nil {
+			return err
 		}
-	}()
+		select {
+		case <-done:
+			return nil
+		case <-stop:
+			return conn.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseNormalClosure, ""), time.Now().Add(time.Second))
+		case <-ticker.C:
+		}
+	}
 }
+
 func (c *Client) Close() error {
-	return c.conn.Close()
+	if c.wsAPI != nil {
+		return c.closeWSAPI(net.ErrClosed)
+	}
+	if conn := c.conn.Swap(nil); conn != nil {
+		return conn.Close()
+	}
+	return nil
 }
 
 type WsReqMsg struct {
@@ -128,15 +140,21 @@ type WsReqMsg struct {
 }
 
 func WsHandler[T any](c *Client, endpoint string, handler Handler[T], exception ErrorHandler) error {
-	log.Println(endpoint)
 	h := func(mt int, msg []byte) {
-		event := new(T)
+		var event *T
 		err := json.Unmarshal(msg, &event)
+		if err == nil && event == nil {
+			err = errors.New("websocket: null event")
+		}
 		if err != nil {
-			exception(mt, err)
+			if exception != nil {
+				exception(mt, err)
+			}
 			return
 		}
-		handler(*event)
+		if handler != nil {
+			handler(*event)
+		}
 	}
 	return c.Serve(endpoint, h, exception)
 }
