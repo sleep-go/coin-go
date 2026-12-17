@@ -23,11 +23,19 @@ const demoFuturesURL = "https://demo-fapi.binance.com"
 type demoReadOnlyTransport struct{}
 
 func (demoReadOnlyTransport) RoundTrip(r *http.Request) (*http.Response, error) {
-	if r.Method != http.MethodGet || r.URL.Scheme != "https" || r.URL.Host != "demo-fapi.binance.com" {
+	if r.Method != http.MethodGet || r.URL.Scheme != "https" || r.URL.Host != "demo-fapi.binance.com" || r.URL.User != nil {
 		return nil, errUnsafeDemoRequest
 	}
-	switch r.URL.Path {
-	case "/fapi/v1/time", "/fapi/v1/depth", "/fapi/v3/account":
+	switch r.URL.EscapedPath() {
+	case "/fapi/v1/time", "/fapi/v1/depth":
+		if r.Header.Get("X-MBX-APIKEY") != "" || r.Header.Get("Authorization") != "" || r.URL.Query().Has("signature") {
+			return nil, errUnsafeDemoRequest
+		}
+		return http.DefaultTransport.RoundTrip(r)
+	case "/fapi/v3/account":
+		if r.Header.Get("X-MBX-APIKEY") == "" || r.URL.Query().Get("signature") == "" {
+			return nil, errUnsafeDemoRequest
+		}
 		return http.DefaultTransport.RoundTrip(r)
 	default:
 		return nil, errUnsafeDemoRequest
@@ -69,7 +77,10 @@ func TestDemoMarketData(t *testing.T) {
 }
 
 func TestDemoAccountRead(t *testing.T) {
-	key, secret := os.Getenv("BINANCE_FUTURES_TEST_API_KEY"), os.Getenv("BINANCE_FUTURES_TEST_SECRET_KEY")
+	if os.Getenv("COIN_GO_USDM_DEMO_ACCOUNT_READ") != "1" {
+		t.Skip("set COIN_GO_USDM_DEMO_ACCOUNT_READ=1 separately for authenticated demo reads")
+	}
+	key, secret := os.Getenv("BINANCE_FUTURES_DEMO_API_KEY"), os.Getenv("BINANCE_FUTURES_DEMO_SECRET_KEY")
 	if key == "" || secret == "" {
 		t.Skip("requires demo-only USD-M credentials")
 	}
@@ -87,6 +98,9 @@ func TestDemoGuardRejectsUnsafeRequests(t *testing.T) {
 		{"POST", demoFuturesURL + "/fapi/v1/order"},
 		{"GET", demoFuturesURL + "/fapi/v1/order"},
 		{"GET", "http://demo-fapi.binance.com/fapi/v1/time"},
+		{"GET", demoFuturesURL + "/fapi%2Fv1/time"},
+		{"GET", demoFuturesURL + "/fapi/v1/time?signature=fixture"},
+		{"GET", demoFuturesURL + "/fapi/v3/account"},
 	} {
 		req, err := http.NewRequest(input.method, input.url, nil)
 		if err != nil {
