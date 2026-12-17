@@ -54,7 +54,7 @@ func (t *tradesRequest) Call(ctx context.Context) (body []*tradesResponse, err e
 		Path:   consts.ApiMarketTrades,
 	}
 	req.SetParam("symbol", t.symbol)
-	req.SetParam("limit", t.limit)
+	req.SetOptionalParam("limit", t.limit)
 	resp, err := t.Do(ctx, req)
 	if err != nil {
 		t.Debugf("response err:%v", err)
