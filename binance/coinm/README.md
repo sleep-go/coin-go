@@ -49,3 +49,24 @@ quotes price and quantity despite the catalog's numeric labels. The SDK
 does not infer changes to modify or algo-order encoding from that conflict.
 The tests check lexical precision and signatures offline; they do not establish
 what the live exchange accepts in each variant.
+
+### Market streams: fixed routes vs. control frames
+
+The [migration notice (D.4–D.6)](https://developers.binance.com/en/docs/products/derivatives-trading-coin-futures/Important-CM-UM-Integration-Notice)
+describes merged all-market feeds. Local fixtures exercise both
+`!markPrice@arr` and `!markPrice@arr@1s` with USD-M (`st=1`) and COIN-M
+(`st=2`) in one array. They check routing and decoding, not live cadence.
+
+The native client selects streams in the URL. It does not send
+`SUBSCRIBE`, `UNSUBSCRIBE`, `LIST_SUBSCRIPTIONS`, `SET_PROPERTY` or
+`GET_PROPERTY`. For market-stream control frames (not the order WS API),
+the [live subscription guide](https://developers.binance.com/en/docs/products/derivatives-trading-coin-futures/websocket-market-streams/Live-Subscribing-Unsubscribing-to-streams)
+specifies an unsigned integer ID, but the [aggregate trade catalog](https://developers.binance.com/en/docs/catalog/core-trading-derivatives-trading-coin-m-futures/api/ws-streams/~)
+requires a string ID for its combined-stream subscription example.
+
+The separate [official adapter](../official/coinm/client.go) exposes
+`NewStreams`. Its [pinned COIN-M client](https://github.com/binance/binance-connector-go/blob/d8eb5bacbdef8c8e007020577f41cbadf27128d0/clients/derivativestradingcoinfutures/src/websocketstreams/websocket_streams.go)
+calls `Subscribe(streams, id, false)`. In [common/v2 v2.11.0](https://github.com/binance/binance-connector-go/blob/3e60e00fe1568167ad85cc10fd4c254ece910a69/common/common/websocket.go),
+that defaults to a UUID string but permits caller-supplied subscription IDs.
+Unsubscribe generates a UUID string and list takes a string. This documents
+connector behavior, not proof of which IDs Binance accepts for each command.
