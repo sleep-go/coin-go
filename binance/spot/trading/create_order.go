@@ -136,16 +136,13 @@ func (c *createOrderRequest) SetSelfTradePreventionMode(selfTradePreventionMode 
 	c.selfTradePreventionMode = selfTradePreventionMode
 	return c
 }
-func (c *createOrderRequest) Call(ctx context.Context) (body *createOrderResponse, err error) {
-	req := &binance.Request{
-		Method: http.MethodPost,
-		Path:   consts.ApiOrder,
-	}
+
+func (c *createOrderRequest) setOrderParams(req *binance.Request) {
 	req.SetNeedSign(true)
 	req.SetParam("symbol", c.symbol)
 	req.SetParam("side", c.side)
 	req.SetParam("type", c._type)
-	req.SetParam("quantity", c.quantity)
+	req.SetOptionalParam("quantity", c.quantity)
 	req.SetOptionalParam("timeInForce", c.timeInForce)
 	req.SetOptionalParam("quoteOrderQty", c.quoteOrderQty)
 	req.SetOptionalParam("price", c.price)
@@ -157,6 +154,14 @@ func (c *createOrderRequest) Call(ctx context.Context) (body *createOrderRespons
 	req.SetOptionalParam("icebergQty", c.icebergQty)
 	req.SetOptionalParam("newOrderRespType", c.newOrderRespType)
 	req.SetOptionalParam("selfTradePreventionMode", c.selfTradePreventionMode)
+}
+
+func (c *createOrderRequest) Call(ctx context.Context) (body *createOrderResponse, err error) {
+	req := &binance.Request{
+		Method: http.MethodPost,
+		Path:   consts.ApiOrder,
+	}
+	c.setOrderParams(req)
 	resp, err := c.Do(ctx, req)
 	if err != nil {
 		c.Debugf("createOrderRequest response err:%v", err)
@@ -185,32 +190,17 @@ type createOrderTestResponse struct {
 	} `json:"discount"`
 }
 
+// CallTest always submits a signed validation request to /order/test, never to
+// the matching engine. Set computeCommissionRates to include fee estimates.
 func (c *createOrderRequest) CallTest(ctx context.Context, computeCommissionRates bool) (body *createOrderTestResponse, err error) {
-	// 没有 computeCommissionRates返回空
-	if computeCommissionRates == false {
-		return nil, nil
-	}
 	req := &binance.Request{
 		Method: http.MethodPost,
 		Path:   consts.ApiTradingOrderTest,
 	}
-	req.SetNeedSign(true)
-	req.SetParam("symbol", c.symbol)
-	req.SetParam("side", c.side)
-	req.SetParam("type", c._type)
-	req.SetParam("computeCommissionRates", computeCommissionRates)
-	req.SetParam("quantity", c.quantity)
-	req.SetOptionalParam("timeInForce", c.timeInForce)
-	req.SetOptionalParam("quoteOrderQty", c.quoteOrderQty)
-	req.SetOptionalParam("price", c.price)
-	req.SetOptionalParam("newClientOrderId", c.newClientOrderId)
-	req.SetOptionalParam("strategyId", c.strategyId)
-	req.SetOptionalParam("strategyType", c.strategyType)
-	req.SetOptionalParam("stopPrice", c.stopPrice)
-	req.SetOptionalParam("trailingDelta", c.trailingDelta)
-	req.SetOptionalParam("icebergQty", c.icebergQty)
-	req.SetOptionalParam("newOrderRespType", c.newOrderRespType)
-	req.SetOptionalParam("selfTradePreventionMode", c.selfTradePreventionMode)
+	c.setOrderParams(req)
+	if computeCommissionRates {
+		req.SetParam("computeCommissionRates", true)
+	}
 	resp, err := c.Do(ctx, req)
 	if err != nil {
 		c.Debugf("createOrderRequest response err:%v", err)
@@ -242,42 +232,16 @@ func NewWsApiCreateOrder(c *binance.Client) WsApiCreateOrder {
 // Send 下新的订单 (TRADE)
 func (c *createOrderRequest) Send(ctx context.Context) (*WsApiCreateOrderResponse, error) {
 	req := &binance.Request{Path: "order.place"}
-	req.SetNeedSign(true)
-	req.SetParam("symbol", c.symbol)
-	req.SetParam("side", c.side)
-	req.SetParam("type", c._type)
-	req.SetOptionalParam("quantity", c.quantity)
-	req.SetOptionalParam("timeInForce", c.timeInForce)
-	req.SetOptionalParam("quoteOrderQty", c.quoteOrderQty)
-	req.SetOptionalParam("price", c.price)
-	req.SetOptionalParam("newClientOrderId", c.newClientOrderId)
-	req.SetOptionalParam("strategyId", c.strategyId)
-	req.SetOptionalParam("stopPrice", c.stopPrice)
-	req.SetOptionalParam("trailingDelta", c.trailingDelta)
-	req.SetOptionalParam("icebergQty", c.icebergQty)
-	req.SetOptionalParam("newOrderRespType", c.newOrderRespType)
-	req.SetOptionalParam("selfTradePreventionMode", c.selfTradePreventionMode)
+	c.setOrderParams(req)
 	return binance.WsApiHandler[*WsApiCreateOrderResponse](ctx, c.Client, req)
 }
 
 // SendTest 测试下单 (TRADE)
 func (c *createOrderRequest) SendTest(ctx context.Context, computeCommissionRates bool) (*WsApiCreateOrderTestResponse, error) {
 	req := &binance.Request{Path: "order.test"}
-	req.SetNeedSign(true)
-	req.SetParam("symbol", c.symbol)
-	req.SetParam("side", c.side)
-	req.SetParam("type", c._type)
-	req.SetParam("computeCommissionRates", computeCommissionRates)
-	req.SetOptionalParam("quantity", c.quantity)
-	req.SetOptionalParam("timeInForce", c.timeInForce)
-	req.SetOptionalParam("quoteOrderQty", c.quoteOrderQty)
-	req.SetOptionalParam("price", c.price)
-	req.SetOptionalParam("newClientOrderId", c.newClientOrderId)
-	req.SetOptionalParam("strategyId", c.strategyId)
-	req.SetOptionalParam("stopPrice", c.stopPrice)
-	req.SetOptionalParam("trailingDelta", c.trailingDelta)
-	req.SetOptionalParam("icebergQty", c.icebergQty)
-	req.SetOptionalParam("newOrderRespType", c.newOrderRespType)
-	req.SetOptionalParam("selfTradePreventionMode", c.selfTradePreventionMode)
+	c.setOrderParams(req)
+	if computeCommissionRates {
+		req.SetParam("computeCommissionRates", true)
+	}
 	return binance.WsApiHandler[*WsApiCreateOrderTestResponse](ctx, c.Client, req)
 }
