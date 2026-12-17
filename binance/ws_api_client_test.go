@@ -194,3 +194,29 @@ func TestWSAPISignature(t *testing.T) {
 		t.Error("credentials in debug logs")
 	}
 }
+
+func TestWebSocketNumericEncodingIsExplicit(t *testing.T) {
+	const quantity = "9007199254740993.00000000000000000100"
+	req := (&Request{}).SetParam("quantity", quantity).SetParam("timestamp", int64(1797480000000))
+	params, err := wsAPIParams(req.query, req.wsNumberParams)
+	if err != nil || params["quantity"] != quantity || params["timestamp"] != json.Number("1797480000000") {
+		t.Fatalf("defaults changed: %v, %v", params, err)
+	}
+	if err := req.SetWSNumberParam("quantity", json.Number(quantity)); err != nil {
+		t.Fatal(err)
+	}
+	params, err = wsAPIParams(req.query, req.wsNumberParams)
+	if err != nil || params["quantity"] != json.Number(quantity) || wsSignaturePayload(req.query) != "quantity="+quantity+"&timestamp=1797480000000" {
+		t.Fatalf("override lost numeric spelling or signing payload: %v, %v", params, err)
+	}
+	for _, invalid := range []json.Number{"", "01", "null", "NaN", `"1"`} {
+		if err := req.SetWSNumberParam("quantity", invalid); err == nil || req.query.Get("quantity") != quantity {
+			t.Errorf("invalid number %q accepted or mutated request", invalid)
+		}
+	}
+	req.Reset().SetParam("quantity", quantity)
+	params, err = wsAPIParams(req.query, req.wsNumberParams)
+	if err != nil || params["quantity"] != quantity {
+		t.Fatalf("reset retained override: %v, %v", params, err)
+	}
+}

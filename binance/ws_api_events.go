@@ -8,6 +8,11 @@ import (
 
 const userDataBuffer = 256
 
+// ErrWSServerShutdown indicates Binance announced a shutdown. A caller should
+// connect with a new client, resubscribe and reconcile any pending requests;
+// their outcome is unknown and they are never replayed automatically.
+var ErrWSServerShutdown = errors.New("binance: WebSocket server shutting down")
+
 // ErrUserDataOverflow terminates a session whose consumer fell behind.
 // Reconcile account state and open a fresh client; orders are never replayed.
 var ErrUserDataOverflow = errors.New("binance: WebSocket user data buffer full")

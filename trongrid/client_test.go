@@ -5,6 +5,7 @@ package trongrid
 import (
 	"fmt"
 	"net/http"
+	"os"
 	"testing"
 	"time"
 
@@ -20,12 +21,18 @@ var a1 assets.Assets
 var c contracts.Contracts
 var e events.Events
 
-func init() {
-	client := base.NewClient(http.DefaultClient, true)
+func TestMain(m *testing.M) {
+	if os.Getenv("COIN_GO_TRONGRID_SHASTA_READONLY") != "1" {
+		fmt.Println("TronGrid Shasta smoke disabled; set COIN_GO_TRONGRID_SHASTA_READONLY=1 to opt in")
+		os.Exit(0)
+	}
+	httpClient := &http.Client{Timeout: 8 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	client := base.NewClient(httpClient, true)
 	a = accounts.Accounts{Client: client}
 	a1 = assets.Assets{Client: client}
 	c = contracts.Contracts{Client: client}
 	e = events.Events{Client: client}
+	os.Exit(m.Run())
 }
 
 func TestGetAccountInfoByAddress(t *testing.T) {

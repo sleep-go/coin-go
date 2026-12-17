@@ -135,6 +135,17 @@ func (c *Client) readWSAPI(conn *websocket.Conn) {
 			}
 			continue
 		}
+		// Connection notices are not account events and have no subscription ID.
+		if len(response.Id) == 0 && len(response.Event) > 0 {
+			var event struct {
+				Type      string `json:"e"`
+				EventTime int64  `json:"E"`
+			}
+			if json.Unmarshal(response.Event, &event) == nil && event.Type == "serverShutdown" {
+				c.closeWSAPI(ErrWSServerShutdown)
+				return
+			}
+		}
 		// Unsolicited events and server errors may carry no ID or a
 		// different ID type. This client only issues string IDs.
 		var id string
@@ -206,7 +217,7 @@ func (c *Client) writeWSAPI(ctx context.Context, req *Request, msg *WsReqMsg, ch
 		}
 		r.SetParam("signature", signature)
 	}
-	params, err := wsAPIParams(r.query)
+	params, err := wsAPIParams(r.query, r.wsNumberParams)
 	if err != nil {
 		return err
 	}
@@ -256,7 +267,7 @@ func wsSignaturePayload(query map[string][]string) string {
 
 // Request stores REST parameters as strings. Convert known Binance WebSocket
 // fields using their wire types; never infer a type for arbitrary strings.
-func wsAPIParams(query map[string][]string) (map[string]any, error) {
+func wsAPIParams(query map[string][]string, numberParams map[string]struct{}) (map[string]any, error) {
 	params := make(map[string]any, len(query))
 	for k, v := range query {
 		if len(v) == 0 {
@@ -264,13 +275,13 @@ func wsAPIParams(query map[string][]string) (map[string]any, error) {
 		}
 		value := v[0]
 		switch k {
-		case "omitZeroBalances", "computeCommissionRates", "returnRateLimits":
+		case "omitZeroBalances", "computeCommissionRates", "returnRateLimits", "showPermissionSets":
 			if value != "true" && value != "false" {
 				return nil, fmt.Errorf("invalid WebSocket boolean parameter %q", k)
 			}
 			params[k] = value == "true"
 		case "timestamp", "recvWindow", "subscriptionId", "limit", "startTime", "endTime",
-			"fromId", "orderId", "orderListId", "cancelOrderId", "algoId", "modifyId", "goodTillDate",
+			"fromId", "fromExecutionId", "orderId", "orderListId", "cancelOrderId", "algoId", "modifyId", "goodTillDate",
 			"preventedMatchId", "fromPreventedMatchId",
 			"strategyId", "strategyType", "trailingDelta",
 			"aboveStrategyId", "aboveStrategyType", "aboveTrailingDelta",
@@ -291,14 +302,18 @@ func wsAPIParams(query map[string][]string) (map[string]any, error) {
 				return nil, fmt.Errorf("invalid WebSocket subscription filter")
 			}
 			params[k] = json.RawMessage(value)
-		case "symbols":
+		case "symbols", "permissions":
 			var symbols []string
 			if json.Unmarshal([]byte(value), &symbols) != nil || symbols == nil {
-				return nil, fmt.Errorf("invalid WebSocket symbols parameter")
+				return nil, fmt.Errorf("invalid WebSocket array parameter %q", k)
 			}
 			params[k] = symbols
 		default:
-			params[k] = value
+			if _, numeric := numberParams[k]; numeric {
+				params[k] = json.Number(value)
+			} else {
+				params[k] = value
+			}
 		}
 	}
 	return params, nil

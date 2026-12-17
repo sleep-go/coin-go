@@ -18,8 +18,7 @@ type Depth interface {
 
 // 名称	类型	是否必须	描述
 // symbol	STRING	YES
-// limit	INT	NO	默认 100; 最大 5000. 可选值:[5, 10, 20, 50, 100, 500, 1000, 5000]
-// 如果 limit > 5000, 最多返回5000条数据.
+// limit INT NO Optional; valid values: 5, 10, 20, 50, 100, 500, 1000.
 type depthRequest struct {
 	*binance.Client
 	symbol string
@@ -61,17 +60,22 @@ func NewDepth(c *binance.Client, symbol string, limit enums.LimitType) Depth {
 	}
 }
 
-// Call 深度信息
-// 默认 100; 最大 5000. 可选值:[5, 10, 20, 50, 100, 500, 1000, 5000]
-// 如果 limit > 5000, 最多返回5000条数据.
-// 注意: limit=0 返回全部orderbook，但数据量会非常非常非常非常大！
+// Call returns a snapshot of the USD-M order book. A zero limit uses the exchange default.
 func (d *depthRequest) Call(ctx context.Context) (body *depthResponse, err error) {
+	if d.symbol == "" {
+		return nil, fmt.Errorf("binance: depth symbol is required")
+	}
+	switch d.limit {
+	case 0, 5, 10, 20, 50, 100, 500, 1000:
+	default:
+		return nil, fmt.Errorf("binance: unsupported USD-M depth limit %d", d.limit)
+	}
 	req := &binance.Request{
 		Method: http.MethodGet,
 		Path:   consts.FApiMarketDepth,
 	}
 	req.SetParam("symbol", d.symbol)
-	req.SetParam("limit", d.limit)
+	req.SetOptionalParam("limit", d.limit)
 	resp, err := d.Do(ctx, req)
 	if err != nil {
 		d.Debugf("response err:%v", err)
