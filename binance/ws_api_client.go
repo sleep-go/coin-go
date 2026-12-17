@@ -270,7 +270,7 @@ func wsAPIParams(query map[string][]string) (map[string]any, error) {
 			}
 			params[k] = value == "true"
 		case "timestamp", "recvWindow", "subscriptionId", "limit", "startTime", "endTime",
-			"fromId", "orderId", "orderListId", "cancelOrderId",
+			"fromId", "orderId", "orderListId", "cancelOrderId", "algoId", "modifyId", "goodTillDate",
 			"preventedMatchId", "fromPreventedMatchId",
 			"strategyId", "strategyType", "trailingDelta",
 			"aboveStrategyId", "aboveStrategyType", "aboveTrailingDelta",
