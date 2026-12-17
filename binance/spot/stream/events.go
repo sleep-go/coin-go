@@ -130,6 +130,10 @@ type ListOrder struct {
 // StreamTerminated indicates a subscription ended, not necessarily a disconnect.
 type StreamTerminated struct{ EventMeta }
 
+// ListenKeyExpired indicates that a legacy listen key expired. Any key in
+// the original envelope is deliberately not copied into the typed event.
+type ListenKeyExpired struct{ EventMeta }
+
 // DecodeEvent decodes a JSON push returned by Client.NextUserDataEvent into
 // a pointer to the matching Spot event type. For an unknown event type, the
 // result is *EventMeta and the caller can inspect the original envelope.Event.
@@ -152,6 +156,8 @@ func DecodeEvent(envelope binance.UserDataEvent) (any, error) {
 		dst = &ListStatus{}
 	case "eventStreamTerminated":
 		dst = &StreamTerminated{}
+	case "listenKeyExpired":
+		dst = &ListenKeyExpired{}
 	case "":
 		return nil, fmt.Errorf("binance: missing user-data event type")
 	default:
