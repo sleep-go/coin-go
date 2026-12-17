@@ -275,13 +275,13 @@ func wsAPIParams(query map[string][]string) (map[string]any, error) {
 		}
 		value := v[0]
 		switch k {
-		case "omitZeroBalances", "computeCommissionRates", "returnRateLimits":
+		case "omitZeroBalances", "computeCommissionRates", "returnRateLimits", "showPermissionSets":
 			if value != "true" && value != "false" {
 				return nil, fmt.Errorf("invalid WebSocket boolean parameter %q", k)
 			}
 			params[k] = value == "true"
 		case "timestamp", "recvWindow", "subscriptionId", "limit", "startTime", "endTime",
-			"fromId", "orderId", "orderListId", "cancelOrderId", "algoId", "modifyId", "goodTillDate",
+			"fromId", "fromExecutionId", "orderId", "orderListId", "cancelOrderId", "algoId", "modifyId", "goodTillDate",
 			"preventedMatchId", "fromPreventedMatchId",
 			"strategyId", "strategyType", "trailingDelta",
 			"aboveStrategyId", "aboveStrategyType", "aboveTrailingDelta",
@@ -302,10 +302,10 @@ func wsAPIParams(query map[string][]string) (map[string]any, error) {
 				return nil, fmt.Errorf("invalid WebSocket subscription filter")
 			}
 			params[k] = json.RawMessage(value)
-		case "symbols":
+		case "symbols", "permissions":
 			var symbols []string
 			if json.Unmarshal([]byte(value), &symbols) != nil || symbols == nil {
-				return nil, fmt.Errorf("invalid WebSocket symbols parameter")
+				return nil, fmt.Errorf("invalid WebSocket array parameter %q", k)
 			}
 			params[k] = symbols
 		default:
