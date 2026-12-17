@@ -3,6 +3,7 @@ package trading
 import (
 	"context"
 	"net/http"
+	"strconv"
 
 	"github.com/sleep-go/coin-go/binance"
 	"github.com/sleep-go/coin-go/binance/consts"
@@ -13,7 +14,7 @@ import (
 // OCO 发送新 one-cancels-the-other (OCO) 订单，激活其中一个订单会立即取消另一个订单。
 //
 // OCO 包含了两个订单，分别被称为 上方订单 和 下方订单。
-// 其中一个订单必须是 LIMIT_MAKER 订单，另一个订单必须是 STOP_LOSS 或 STOP_LOSS_LIMIT 订单。
+// 一侧是 LIMIT_MAKER、TAKE_PROFIT 或 TAKE_PROFIT_LIMIT，另一侧是 STOP_LOSS 或 STOP_LOSS_LIMIT。
 // 针对价格限制：
 // 如果 OCO 订单方向是 SELL：LIMIT_MAKER price > 最后交易价格 > stopPrice
 // 如果 OCO 订单方向是 BUY：LIMIT_MAKER price < 最后交易价格 < stopPrice
@@ -46,6 +47,23 @@ type OCO interface {
 	Call(ctx context.Context) (body *ocoResponse, err error)
 }
 
+// OCOLegOptions holds supplemental, optional settings for one OCO leg.
+// IcebergQty and QuoteNotionalLimit use exact decimal strings, not floats.
+// PegOffsetValue is nil when omitted; a pointer to zero sends an explicit zero.
+type OCOLegOptions struct {
+	IcebergQty         string
+	PegPriceType       string
+	PegOffsetType      string
+	PegOffsetValue     *int64
+	QuoteNotionalLimit string
+}
+
+// OCOOptions sets supplemental options for both order-list legs.
+type OCOOptions struct {
+	Above OCOLegOptions
+	Below OCOLegOptions
+}
+
 type ocoRequest struct {
 	*binance.Client
 	symbol string
@@ -57,7 +75,7 @@ type ocoRequest struct {
 	quantity           *string         //两个订单的数量。
 	aboveType          enums.OrderType //支持值：STOP_LOSS_LIMIT, STOP_LOSS, LIMIT_MAKER。
 	aboveClientOrderId *string         //上方订单的唯一ID。 如果未发送则自动生成。
-	aboveIcebergQty    *int64          //请注意，只有当 aboveTimeInForce 为 GTC 时才能使用。
+	aboveOptions       OCOLegOptions
 	abovePrice         *string
 	//如果 aboveType 是 STOP_LOSS 或 STOP_LOSS_LIMIT 才能使用。
 	//必须指定 aboveStopPrice 或 aboveTrailingDelta 或两者。
@@ -68,7 +86,7 @@ type ocoRequest struct {
 	aboveStrategyType  *int64                 //上方订单策略的任意数值。小于 1000000 的值被保留，无法使用。
 	belowType          enums.OrderType        //支持值：STOP_LOSS_LIMIT, STOP_LOSS, LIMIT_MAKER。
 	belowClientOrderId *string
-	belowIcebergQty    *int64 //请注意，只有当 belowTimeInForce 为 GTC 时才能使用。
+	belowOptions       OCOLegOptions
 	belowPrice         *string
 	//如果 belowType 是 STOP_LOSS 或 STOP_LOSS_LIMIT 才能使用。
 	//必须指定 belowStopPrice 或 belowTrailingDelta 或两者。
@@ -111,6 +129,11 @@ type ocoResponse struct {
 		StopPrice               string                `json:"stopPrice,omitempty"`
 		WorkingTime             int64                 `json:"workingTime"`
 		IcebergQty              string                `json:"icebergQty,omitempty"`
+		QuoteNotionalLimit      string                `json:"quoteNotionalLimit,omitempty"`
+		PegPriceType            string                `json:"pegPriceType,omitempty"`
+		PegOffsetType           string                `json:"pegOffsetType,omitempty"`
+		PegOffsetValue          *int64                `json:"pegOffsetValue,omitempty"`
+		PeggedPrice             string                `json:"peggedPrice,omitempty"`
 		SelfTradePreventionMode enums.StpModeType     `json:"selfTradePreventionMode"`
 	} `json:"orderReports"`
 }
@@ -140,7 +163,7 @@ func (o *ocoRequest) SetAboveClientOrderId(aboveClientOrderId string) *ocoReques
 	return o
 }
 func (o *ocoRequest) SetAboveIcebergQty(aboveIcebergQty int64) *ocoRequest {
-	o.aboveIcebergQty = &aboveIcebergQty
+	o.aboveOptions.IcebergQty = strconv.FormatInt(aboveIcebergQty, 10)
 	return o
 }
 func (o *ocoRequest) SetAbovePrice(abovePrice string) *ocoRequest {
@@ -177,7 +200,7 @@ func (o *ocoRequest) SetBelowClientOrderId(belowClientOrderId string) *ocoReques
 	return o
 }
 func (o *ocoRequest) SetBelowIcebergQty(belowIcebergQty int64) *ocoRequest {
-	o.belowIcebergQty = &belowIcebergQty
+	o.belowOptions.IcebergQty = strconv.FormatInt(belowIcebergQty, 10)
 	return o
 }
 func (o *ocoRequest) SetBelowPrice(belowPrice string) *ocoRequest {
@@ -213,13 +236,16 @@ func (o *ocoRequest) SetSelfTradePreventionMode(selfTradePreventionMode enums.St
 	return o
 }
 func NewOco(client *binance.Client, symbol string) OCO {
-	return &ocoRequest{Client: client, symbol: symbol}
+	return NewOcoWithOptions(client, symbol, OCOOptions{})
 }
-func (o *ocoRequest) Call(ctx context.Context) (body *ocoResponse, err error) {
-	req := &binance.Request{
-		Method: http.MethodPost,
-		Path:   consts.ApiTradingOrderListOCO,
-	}
+
+// NewOcoWithOptions builds a Spot OCO order with optional decimal iceberg quantities,
+// pegged prices, and buy-side quote notional limits.
+func NewOcoWithOptions(client *binance.Client, symbol string, options OCOOptions) OCO {
+	return &ocoRequest{Client: client, symbol: symbol, aboveOptions: options.Above, belowOptions: options.Below}
+}
+
+func (o *ocoRequest) orderParams(req *binance.Request) error {
 	req.SetNeedSign(true)
 	req.SetParam("symbol", o.symbol)
 	req.SetOptionalParam("listClientOrderId", o.listClientOrderId)
@@ -227,7 +253,6 @@ func (o *ocoRequest) Call(ctx context.Context) (body *ocoResponse, err error) {
 	req.SetParam("quantity", o.quantity)
 	req.SetParam("aboveType", o.aboveType)
 	req.SetOptionalParam("aboveClientOrderId", o.aboveClientOrderId)
-	req.SetOptionalParam("aboveIcebergQty", o.aboveIcebergQty)
 	req.SetOptionalParam("abovePrice", o.abovePrice)
 	req.SetOptionalParam("aboveStopPrice", o.aboveStopPrice)
 	req.SetOptionalParam("aboveTrailingDelta", o.aboveTrailingDelta)
@@ -236,7 +261,6 @@ func (o *ocoRequest) Call(ctx context.Context) (body *ocoResponse, err error) {
 	req.SetOptionalParam("aboveStrategyType", o.aboveStrategyType)
 	req.SetParam("belowType", o.belowType)
 	req.SetOptionalParam("belowClientOrderId", o.belowClientOrderId)
-	req.SetOptionalParam("belowIcebergQty", o.belowIcebergQty)
 	req.SetOptionalParam("belowPrice", o.belowPrice)
 	req.SetOptionalParam("belowStopPrice", o.belowStopPrice)
 	req.SetOptionalParam("belowTrailingDelta", o.belowTrailingDelta)
@@ -245,6 +269,27 @@ func (o *ocoRequest) Call(ctx context.Context) (body *ocoResponse, err error) {
 	req.SetOptionalParam("belowStrategyType", o.belowStrategyType)
 	req.SetOptionalParam("newOrderRespType", o.newOrderRespType)
 	req.SetOptionalParam("selfTradePreventionMode", o.selfTradePreventionMode)
+	if err := o.aboveOptions.write(req, "above"); err != nil {
+		return err
+	}
+	return o.belowOptions.write(req, "below")
+}
+
+func (opts OCOLegOptions) write(req *binance.Request, prefix string) error {
+	req.SetOptionalParam(prefix+"IcebergQty", opts.IcebergQty)
+	req.SetOptionalParam(prefix+"PegPriceType", opts.PegPriceType)
+	req.SetOptionalParam(prefix+"PegOffsetType", opts.PegOffsetType)
+	req.SetOptionalParam(prefix+"QuoteNotionalLimit", opts.QuoteNotionalLimit)
+	// An explicit zero is valid, and Spot WS requires the offset as an integer.
+	// The same helper stores its original, decimal string for REST query signing.
+	return setWSPegOffset(req, prefix, opts.PegOffsetValue)
+}
+
+func (o *ocoRequest) Call(ctx context.Context) (body *ocoResponse, err error) {
+	req := &binance.Request{Method: http.MethodPost, Path: consts.ApiTradingOrderListOCO}
+	if err := o.orderParams(req); err != nil {
+		return nil, err
+	}
 	resp, err := o.Do(ctx, req)
 	if err != nil {
 		o.Debugf("ocoRequest response err:%v", err)
@@ -265,36 +310,20 @@ type WsApiOCOResponse struct {
 }
 
 func NewWsApiOCO(c *binance.Client) WsApiOCO {
-	return &ocoRequest{Client: c}
+	return NewWsApiOCOWithOptions(c, OCOOptions{})
+}
+
+// NewWsApiOCOWithOptions builds a Spot JSON WebSocket OCO order with
+// supplemental settings for both legs.
+func NewWsApiOCOWithOptions(c *binance.Client, options OCOOptions) WsApiOCO {
+	return &ocoRequest{Client: c, aboveOptions: options.Above, belowOptions: options.Below}
 }
 
 // Send 下新的订单 (TRADE)
 func (o *ocoRequest) Send(ctx context.Context) (*WsApiOCOResponse, error) {
 	req := &binance.Request{Path: "orderList.place.oco"}
-	req.SetNeedSign(true)
-	req.SetParam("symbol", o.symbol)
-	req.SetOptionalParam("listClientOrderId", o.listClientOrderId)
-	req.SetParam("side", o.side)
-	req.SetParam("quantity", o.quantity)
-	req.SetParam("aboveType", o.aboveType)
-	req.SetOptionalParam("aboveClientOrderId", o.aboveClientOrderId)
-	req.SetOptionalParam("aboveIcebergQty", o.aboveIcebergQty)
-	req.SetOptionalParam("abovePrice", o.abovePrice)
-	req.SetOptionalParam("aboveStopPrice", o.aboveStopPrice)
-	req.SetOptionalParam("aboveTrailingDelta", o.aboveTrailingDelta)
-	req.SetOptionalParam("aboveTimeInForce", o.aboveTimeInForce)
-	req.SetOptionalParam("aboveStrategyId", o.aboveStrategyId)
-	req.SetOptionalParam("aboveStrategyType", o.aboveStrategyType)
-	req.SetParam("belowType", o.belowType)
-	req.SetOptionalParam("belowClientOrderId", o.belowClientOrderId)
-	req.SetOptionalParam("belowIcebergQty", o.belowIcebergQty)
-	req.SetOptionalParam("belowPrice", o.belowPrice)
-	req.SetOptionalParam("belowStopPrice", o.belowStopPrice)
-	req.SetOptionalParam("belowTrailingDelta", o.belowTrailingDelta)
-	req.SetOptionalParam("belowTimeInForce", o.belowTimeInForce)
-	req.SetOptionalParam("belowStrategyId", o.belowStrategyId)
-	req.SetOptionalParam("belowStrategyType", o.belowStrategyType)
-	req.SetOptionalParam("newOrderRespType", o.newOrderRespType)
-	req.SetOptionalParam("selfTradePreventionMode", o.selfTradePreventionMode)
+	if err := o.orderParams(req); err != nil {
+		return nil, err
+	}
 	return binance.WsApiHandler[*WsApiOCOResponse](ctx, o.Client, req)
 }

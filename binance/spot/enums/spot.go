@@ -196,7 +196,7 @@ const (
 )
 
 // 定义可选的 limit 值的枚举
-// 可选值:[5, 10, 20, 50, 100, 500, 1000, 5000]
+// Spot REST depth supports limits up to 7500.
 const (
 	Limit5    LimitType = 5
 	Limit10   LimitType = 10
@@ -206,6 +206,7 @@ const (
 	Limit500  LimitType = 500
 	Limit1000 LimitType = 1000
 	Limit5000 LimitType = 5000
+	Limit7500 LimitType = 7500
 )
 
 const (
