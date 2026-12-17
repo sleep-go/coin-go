@@ -1,4 +1,4 @@
-// Package margin implements Binance cross and isolated margin queries.
+// Package margin implements Binance cross and isolated margin requests.
 // Configure an API key for market data and a signing key for USER_DATA.
 package margin
 
