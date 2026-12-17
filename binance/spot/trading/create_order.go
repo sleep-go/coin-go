@@ -2,7 +2,10 @@ package trading
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"net/http"
+	"strconv"
 
 	"github.com/sleep-go/coin-go/binance"
 	"github.com/sleep-go/coin-go/binance/consts"
@@ -30,9 +33,21 @@ type CreateOrder interface {
 	CallTest(ctx context.Context, computeCommissionRates bool) (body *createOrderTestResponse, err error)
 }
 
+// OrderOptions adds optional price pegging and a BUY-side quote notional limit
+// to Spot new-order and test-order requests.
+type OrderOptions struct {
+	PegPriceType  string
+	PegOffsetType string
+	// PegOffsetValue is nil when omitted. An explicit zero selects the best price.
+	PegOffsetValue *int64
+	// QuoteNotionalLimit is an exact decimal string in the quote asset.
+	QuoteNotionalLimit string
+}
+
 type createOrderRequest struct {
 	*binance.Client
 	symbol                  string
+	options                 OrderOptions
 	side                    enums.SideType        //订单方向
 	_type                   enums.OrderType       //订单类型
 	timeInForce             enums.TimeInForceType //生效时间
@@ -57,6 +72,13 @@ type createOrderResponse struct {
 	Price                   string `json:"price"`
 	OrigQty                 string `json:"origQty"`
 	ExecutedQty             string `json:"executedQty"`
+	OrigQuoteOrderQty       string `json:"origQuoteOrderQty,omitempty"`
+	QuoteNotionalLimit      string `json:"quoteNotionalLimit,omitempty"`
+	PegPriceType            string `json:"pegPriceType,omitempty"`
+	PegOffsetType           string `json:"pegOffsetType,omitempty"`
+	PegOffsetValue          *int64 `json:"pegOffsetValue,omitempty"`
+	PeggedPrice             string `json:"peggedPrice,omitempty"`
+	ExpiryReason            string `json:"expiryReason,omitempty"`
 	CummulativeQuoteQty     string `json:"cummulativeQuoteQty"`
 	Status                  string `json:"status"`
 	TimeInForce             string `json:"timeInForce"`
@@ -74,7 +96,14 @@ type createOrderResponse struct {
 }
 
 func NewOrder(client *binance.Client, symbol string) CreateOrder {
-	return &createOrderRequest{Client: client, symbol: symbol}
+	return NewOrderWithOptions(client, symbol, OrderOptions{})
+}
+
+// NewOrderWithOptions builds a single Spot order with optional price pegging
+// and a buy-side quote notional limit. Response format remains selectable via
+// SetNewOrderRespType; CallTest always validates without placing the order.
+func NewOrderWithOptions(client *binance.Client, symbol string, options OrderOptions) CreateOrder {
+	return &createOrderRequest{Client: client, symbol: symbol, options: options}
 }
 func (c *createOrderRequest) SetSymbol(symbol string) *createOrderRequest {
 	c.symbol = symbol
@@ -156,12 +185,32 @@ func (c *createOrderRequest) setOrderParams(req *binance.Request) {
 	req.SetOptionalParam("selfTradePreventionMode", c.selfTradePreventionMode)
 }
 
+func (c *createOrderRequest) setSingleOrderParams(req *binance.Request) error {
+	c.setOrderParams(req)
+	p := c.options
+	if (p.PegOffsetValue == nil) != (p.PegOffsetType == "") {
+		return errors.New("binance: peg offset value and type must be sent together")
+	}
+	req.SetOptionalParam("pegPriceType", p.PegPriceType).
+		SetOptionalParam("pegOffsetType", p.PegOffsetType).
+		SetOptionalParam("quoteNotionalLimit", p.QuoteNotionalLimit)
+	if p.PegOffsetValue == nil {
+		return nil
+	}
+	if *p.PegOffsetValue < 0 || *p.PegOffsetValue > 100 {
+		return errors.New("binance: peg offset value must be between 0 and 100")
+	}
+	return req.SetWSNumberParam("pegOffsetValue", json.Number(strconv.FormatInt(*p.PegOffsetValue, 10)))
+}
+
 func (c *createOrderRequest) Call(ctx context.Context) (body *createOrderResponse, err error) {
 	req := &binance.Request{
 		Method: http.MethodPost,
 		Path:   consts.ApiOrder,
 	}
-	c.setOrderParams(req)
+	if err := c.setSingleOrderParams(req); err != nil {
+		return nil, err
+	}
 	resp, err := c.Do(ctx, req)
 	if err != nil {
 		c.Debugf("createOrderRequest response err:%v", err)
@@ -176,6 +225,11 @@ type createOrderTestResponse struct {
 		Maker string `json:"maker"`
 		Taker string `json:"taker"`
 	} `json:"standardCommissionForOrder"`
+	// SpecialCommissionForOrder contains special fees for this test order.
+	SpecialCommissionForOrder struct {
+		Maker string `json:"maker"`
+		Taker string `json:"taker"`
+	} `json:"specialCommissionForOrder"`
 	// 订单交易的税率
 	TaxCommissionForOrder struct {
 		Maker string `json:"maker"`
@@ -197,7 +251,9 @@ func (c *createOrderRequest) CallTest(ctx context.Context, computeCommissionRate
 		Method: http.MethodPost,
 		Path:   consts.ApiTradingOrderTest,
 	}
-	c.setOrderParams(req)
+	if err := c.setSingleOrderParams(req); err != nil {
+		return nil, err
+	}
 	if computeCommissionRates {
 		req.SetParam("computeCommissionRates", true)
 	}
@@ -226,20 +282,30 @@ type WsApiCreateOrderTestResponse struct {
 }
 
 func NewWsApiCreateOrder(c *binance.Client) WsApiCreateOrder {
-	return &createOrderRequest{Client: c}
+	return NewWsApiCreateOrderWithOptions(c, OrderOptions{})
+}
+
+// NewWsApiCreateOrderWithOptions builds a single Spot JSON WebSocket order
+// with optional price pegging and a buy-side quote notional limit.
+func NewWsApiCreateOrderWithOptions(c *binance.Client, options OrderOptions) WsApiCreateOrder {
+	return &createOrderRequest{Client: c, options: options}
 }
 
 // Send 下新的订单 (TRADE)
 func (c *createOrderRequest) Send(ctx context.Context) (*WsApiCreateOrderResponse, error) {
 	req := &binance.Request{Path: "order.place"}
-	c.setOrderParams(req)
+	if err := c.setSingleOrderParams(req); err != nil {
+		return nil, err
+	}
 	return binance.WsApiHandler[*WsApiCreateOrderResponse](ctx, c.Client, req)
 }
 
 // SendTest 测试下单 (TRADE)
 func (c *createOrderRequest) SendTest(ctx context.Context, computeCommissionRates bool) (*WsApiCreateOrderTestResponse, error) {
 	req := &binance.Request{Path: "order.test"}
-	c.setOrderParams(req)
+	if err := c.setSingleOrderParams(req); err != nil {
+		return nil, err
+	}
 	if computeCommissionRates {
 		req.SetParam("computeCommissionRates", true)
 	}
