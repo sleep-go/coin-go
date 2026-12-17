@@ -1,4 +1,4 @@
-// Package wallet implements Binance Wallet SAPI queries. Amounts and balances
+// Package wallet implements Binance Wallet SAPI requests. Amounts and balances
 // are preserved as decimal strings. History timestamps in filters are Unix ms.
 package wallet
 
