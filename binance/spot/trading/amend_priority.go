@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"github.com/sleep-go/coin-go/binance"
+	"github.com/sleep-go/coin-go/binance/internal/wsjson"
 	"github.com/sleep-go/coin-go/binance/spot/enums"
 	"github.com/sleep-go/coin-go/pkg/utils"
 )
@@ -89,15 +90,33 @@ type AmendKeepPriorityResponse struct {
 // AmendKeepPriority reduces an open Spot order without losing queue priority.
 // This submits a live amendment when used with a production client.
 func AmendKeepPriority(ctx context.Context, client *binance.Client, p AmendKeepPriorityParams) (*AmendKeepPriorityResponse, error) {
-	if p.Symbol == "" || p.NewQty == "" || (p.OrderID == nil && p.OrigClientOrderID == "") {
-		return nil, errors.New("binance: amendment requires symbol, order identifier, and new quantity")
+	req, err := p.request(&binance.Request{Method: http.MethodPut, Path: "/api/v3/order/amend/keepPriority"})
+	if err != nil {
+		return nil, err
 	}
-	req := &binance.Request{Method: http.MethodPut, Path: "/api/v3/order/amend/keepPriority"}
-	req.SetNeedSign(true).SetParam("symbol", p.Symbol).SetParam("newQty", p.NewQty)
-	req.SetOptionalParam("orderId", p.OrderID).SetOptionalParam("origClientOrderId", p.OrigClientOrderID).SetOptionalParam("newClientOrderId", p.NewClientOrderID)
 	resp, err := client.Do(ctx, req)
 	if err != nil {
 		return nil, err
 	}
 	return utils.ParseHttpResponse[*AmendKeepPriorityResponse](resp)
+}
+
+// WSAmendKeepPriority reduces an open Spot order via the JSON WebSocket API.
+// On production clients it submits a live amendment; an interrupted request
+// is not retried because the outcome may be unknown.
+func WSAmendKeepPriority(ctx context.Context, client *binance.Client, p AmendKeepPriorityParams) (*AmendKeepPriorityResponse, error) {
+	req, err := p.request(&binance.Request{Path: "order.amend.keepPriority"})
+	if err != nil {
+		return nil, err
+	}
+	return wsjson.Result[*AmendKeepPriorityResponse](ctx, client, req)
+}
+
+func (p AmendKeepPriorityParams) request(req *binance.Request) (*binance.Request, error) {
+	if p.Symbol == "" || p.NewQty == "" || (p.OrderID == nil && p.OrigClientOrderID == "") {
+		return nil, errors.New("binance: amendment requires symbol, order identifier, and new quantity")
+	}
+	req.SetNeedSign(true).SetParam("symbol", p.Symbol).SetParam("newQty", p.NewQty)
+	req.SetOptionalParam("orderId", p.OrderID).SetOptionalParam("origClientOrderId", p.OrigClientOrderID).SetOptionalParam("newClientOrderId", p.NewClientOrderID)
+	return req, nil
 }
