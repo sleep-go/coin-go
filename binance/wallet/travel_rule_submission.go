@@ -91,11 +91,14 @@ type TravelRuleSubmission struct {
 	Info         string `json:"info"`
 }
 
-func signedTravelForm(path string, q TravelRuleQuestionnaire) (*binance.Request, error) {
+// The current Travel Rule REST catalog documents PUT for deposit
+// provide-info and POST for withdrawal apply:
+// https://developers.binance.com/en/docs/catalog/core-trading-wallet/api/rest-api/travel-rule
+func signedTravelForm(method, path string, q TravelRuleQuestionnaire) (*binance.Request, error) {
 	if q.body == "" {
 		return nil, fmt.Errorf("binance wallet: travel rule questionnaire is required")
 	}
-	req := (&binance.Request{Method: http.MethodPost, Path: path}).SetNeedFormSign()
+	req := (&binance.Request{Method: method, Path: path}).SetNeedFormSign()
 	return req.SetFormParam("questionnaire", q.body), nil
 }
 
@@ -121,7 +124,7 @@ func submitDepositQuestionnaire(ctx context.Context, c *binance.Client, path, ke
 	if id <= 0 {
 		return nil, fmt.Errorf("binance wallet: %s must be positive", key)
 	}
-	req, err := signedTravelForm(path, q)
+	req, err := signedTravelForm(http.MethodPut, path, q)
 	if err != nil {
 		return nil, err
 	}
@@ -148,7 +151,7 @@ func SubmitBrokerDepositQuestionnaire(ctx context.Context, c *binance.Client, o 
 	if o.Amount != "" && !positiveDecimal(o.Amount) {
 		return nil, fmt.Errorf("binance wallet: broker deposit amount must be positive decimal text")
 	}
-	req, err := signedTravelForm("/sapi/v1/localentity/broker/deposit/provide-info", o.Questionnaire)
+	req, err := signedTravelForm(http.MethodPut, "/sapi/v1/localentity/broker/deposit/provide-info", o.Questionnaire)
 	if err != nil {
 		return nil, err
 	}

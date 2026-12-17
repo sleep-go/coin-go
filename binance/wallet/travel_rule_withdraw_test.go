@@ -39,7 +39,7 @@ func TestTravelRuleWithdrawalSubmission(t *testing.T) {
 			if tc.broker {
 				params["originatorPii"] = dummyBrokerPII
 			}
-			s := newTravelFormServer(t, tc.route, params)
+			s := newTravelFormServer(t, http.MethodPost, tc.route, params)
 			defer s.Close()
 			c := binance.NewClient("fixture-key", "fixture-secret", s.URL)
 			c.TimeOffset = 5000

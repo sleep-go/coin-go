@@ -20,10 +20,10 @@ import (
 const dummyTravelAnswers = `{"demo":"测试 +/=&"}`
 const dummyBrokerPII = `{"piiType":1,"latinName":"Fictitious Fixture Entity","registrationCountry":"zz"}`
 
-func newTravelFormServer(t *testing.T, path string, params map[string]string) *httptest.Server {
+func newTravelFormServer(t *testing.T, method, path string, params map[string]string) *httptest.Server {
 	t.Helper()
 	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost || r.URL.Path != path || r.URL.RawQuery != "" || r.Header.Get("X-MBX-APIKEY") != "fixture-key" || r.Header.Get("Content-Type") != "application/x-www-form-urlencoded" {
+		if r.Method != method || r.URL.Path != path || r.URL.RawQuery != "" || r.Header.Get("X-MBX-APIKEY") != "fixture-key" || r.Header.Get("Content-Type") != "application/x-www-form-urlencoded" {
 			t.Errorf("unexpected signed form request: %s %s", r.Method, r.URL)
 		}
 		wire, err := io.ReadAll(r.Body)
@@ -89,7 +89,7 @@ func TestTravelRuleDepositSubmission(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.path, func(t *testing.T) {
-			s := newTravelFormServer(t, tt.path, tt.params)
+			s := newTravelFormServer(t, http.MethodPut, tt.path, tt.params)
 			defer s.Close()
 			c := binance.NewClient("fixture-key", "fixture-secret", s.URL)
 			c.TimeOffset = 5000

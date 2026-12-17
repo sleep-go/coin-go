@@ -3,6 +3,7 @@ package wallet
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"strconv"
 	"strings"
 
@@ -63,7 +64,7 @@ func travelWithdrawalRequest(path, nameField string, o TravelRuleWithdrawalOptio
 	if strings.TrimSpace(o.Coin) == "" || strings.TrimSpace(o.Address) == "" || !positiveDecimal(o.Amount) {
 		return nil, fmt.Errorf("binance wallet: coin, address and positive decimal amount are required")
 	}
-	req, err := signedTravelForm(path, o.Questionnaire)
+	req, err := signedTravelForm(http.MethodPost, path, o.Questionnaire)
 	if err != nil {
 		return nil, err
 	}
