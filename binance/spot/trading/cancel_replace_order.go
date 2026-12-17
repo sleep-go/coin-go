@@ -69,11 +69,16 @@ type cancelReplaceRequest struct {
 }
 
 type cancelReplaceResponse struct {
-	Code           int64  `json:"code,omitempty"`
-	Msg            string `json:"msg,omitempty"`
-	CancelResult   string `json:"cancelResult,omitempty"`
-	NewOrderResult string `json:"newOrderResult,omitempty"`
-	CancelResponse *struct {
+	// NewOrderFillDetails contains typed fills from a successful replacement.
+	// NewOrderResponse.Fills still holds legacy string entries.
+	NewOrderFillDetails []CancelReplaceFill `json:"-"`
+	// PartialNewOrderFillDetails contains typed fills for the partial outcome in Data.
+	PartialNewOrderFillDetails []CancelReplaceFill `json:"-"`
+	Code                       int64               `json:"code,omitempty"`
+	Msg                        string              `json:"msg,omitempty"`
+	CancelResult               string              `json:"cancelResult,omitempty"`
+	NewOrderResult             string              `json:"newOrderResult,omitempty"`
+	CancelResponse             *struct {
 		Code                    int    `json:"code,omitempty"`
 		Msg                     string `json:"msg,omitempty"`
 		Symbol                  string `json:"symbol,omitempty"`
