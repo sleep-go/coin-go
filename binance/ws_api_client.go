@@ -33,6 +33,7 @@ type WsApiResponse struct {
 // wsAPIState owns one connection. A failed write or disconnected session is
 // terminal: retrying a submitted request could duplicate a trade.
 type wsAPIState struct {
+	events chan UserDataEvent
 	writer chan struct{}
 	mu     sync.Mutex // protects conn, err and Client.ReqResponseMap
 	conn   *websocket.Conn
@@ -55,7 +56,7 @@ func NewWsApiHMACClient(apiKey, secretKey string, baseURL ...string) *Client {
 		SecretKey:      secretKey,
 		Logger:         log.New(LogLevel, prefix, log.LstdFlags),
 		dialer:         &websocket.Dialer{Proxy: http.ProxyFromEnvironment, HandshakeTimeout: 45 * time.Second},
-		wsAPI:          &wsAPIState{writer: make(chan struct{}, 1)},
+		wsAPI:          &wsAPIState{writer: make(chan struct{}, 1), events: make(chan UserDataEvent, userDataBuffer)},
 		ReqResponseMap: make(map[string]chan []byte),
 	}
 }
@@ -88,6 +89,7 @@ func (c *Client) closeWSAPI(err error) error {
 		return nil
 	}
 	s.err = err
+	close(s.events)
 	for id, ch := range c.ReqResponseMap {
 		delete(c.ReqResponseMap, id)
 		close(ch)
@@ -108,11 +110,30 @@ func (c *Client) readWSAPI(conn *websocket.Conn) {
 			return
 		}
 		var response struct {
-			Id json.RawMessage `json:"id"`
+			Id             json.RawMessage `json:"id"`
+			SubscriptionID *int64          `json:"subscriptionId"`
+			Event          json.RawMessage `json:"event"`
 		}
 		if err := json.Unmarshal(data, &response); err != nil {
 			c.closeWSAPI(err)
 			return
+		}
+		if response.SubscriptionID != nil && len(response.Event) != 0 {
+			s := c.wsAPI
+			s.mu.Lock()
+			if s.err != nil {
+				s.mu.Unlock()
+				return
+			}
+			select {
+			case s.events <- UserDataEvent{SubscriptionID: *response.SubscriptionID, Event: response.Event}:
+				s.mu.Unlock()
+			default:
+				s.mu.Unlock()
+				c.closeWSAPI(ErrUserDataOverflow)
+				return
+			}
+			continue
 		}
 		// Unsolicited events and server errors may carry no ID or a
 		// different ID type. This client only issues string IDs.
