@@ -23,6 +23,7 @@ type UserEvent struct {
 
 // UserData receives the user stream identified by a key obtained from Start.
 // Pass nil events for the full stream, or select documented event names.
+// Custom endpoints must use wss unless they point to a loopback address.
 // The caller owns the key: keep it active with KeepAlive, then use Close when
 // done with the key. Transport cancellation does not invalidate a shared key.
 // Reconcile with REST after disconnect before applying further updates.

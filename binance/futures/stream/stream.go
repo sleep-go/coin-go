@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/url"
 	"strings"
 
@@ -133,6 +134,12 @@ func receivePath[T any](ctx context.Context, c Client, path string, query url.Va
 	u, err := url.Parse(base)
 	if err != nil || u.Host == "" || (u.Scheme != "ws" && u.Scheme != "wss") || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
 		return fmt.Errorf("binance futures: invalid WebSocket base URL")
+	}
+	if private && u.Scheme != "wss" {
+		host := u.Hostname()
+		if !strings.EqualFold(host, "localhost") && !net.ParseIP(host).IsLoopback() {
+			return fmt.Errorf("binance futures: private WebSocket requires wss outside loopback")
+		}
 	}
 	u.Path = strings.TrimRight(u.Path, "/") + path
 	u.RawQuery = query.Encode()
