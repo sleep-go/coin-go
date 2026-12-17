@@ -5,6 +5,7 @@ package options
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 
 	"github.com/sleep-go/coin-go/binance"
 	"github.com/sleep-go/coin-go/binance/internal/derivrest"
@@ -174,6 +175,12 @@ type PlaceBlockTradeParams struct {
 // PlaceBlockTrade sends POST /eapi/v1/block/order/create (signed).
 // This operation changes server state. It is never retried automatically by this package.
 func (c *Client) PlaceBlockTrade(ctx context.Context, p PlaceBlockTradeParams) (out PlaceBlockTradeResult, err error) {
+	if len(p.Legs) == 0 {
+		return out, fmt.Errorf("PlaceBlockTrade: legs must not be empty")
+	}
+	if len(p.Legs) > 1 {
+		return out, fmt.Errorf("PlaceBlockTrade: legs contains %d items; maximum is 1", len(p.Legs))
+	}
 	req := &binance.Request{Method: "POST", Path: "/eapi/v1/block/order/create"}
 	req.SetParam("liquidity", p.Liquidity)
 	if len(p.Legs) > 0 {

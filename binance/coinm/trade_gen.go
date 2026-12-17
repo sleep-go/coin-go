@@ -5,6 +5,7 @@ package coinm
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 
 	"github.com/sleep-go/coin-go/binance"
 	"github.com/sleep-go/coin-go/binance/internal/derivrest"
@@ -425,6 +426,12 @@ type ModifyBatchOrdersParams struct {
 // ModifyBatchOrders sends PUT /dapi/v1/batchOrders (signed).
 // This operation changes server state. It is never retried automatically by this package.
 func (c *Client) ModifyBatchOrders(ctx context.Context, p ModifyBatchOrdersParams) (out []ModifyBatchOrdersResult, err error) {
+	if len(p.BatchOrders) == 0 {
+		return out, fmt.Errorf("ModifyBatchOrders: batchOrders must not be empty")
+	}
+	if len(p.BatchOrders) > 5 {
+		return out, fmt.Errorf("ModifyBatchOrders: batchOrders contains %d items; maximum is 5", len(p.BatchOrders))
+	}
 	req := &binance.Request{Method: "PUT", Path: "/dapi/v1/batchOrders"}
 	if len(p.BatchOrders) > 0 {
 		b, err := json.Marshal(p.BatchOrders)
@@ -492,6 +499,12 @@ type PlaceBatchOrdersParams struct {
 // PlaceBatchOrders sends POST /dapi/v1/batchOrders (signed).
 // This operation changes server state. It is never retried automatically by this package.
 func (c *Client) PlaceBatchOrders(ctx context.Context, p PlaceBatchOrdersParams) (out []PlaceBatchOrdersResult, err error) {
+	if len(p.BatchOrders) == 0 {
+		return out, fmt.Errorf("PlaceBatchOrders: batchOrders must not be empty")
+	}
+	if len(p.BatchOrders) > 5 {
+		return out, fmt.Errorf("PlaceBatchOrders: batchOrders contains %d items; maximum is 5", len(p.BatchOrders))
+	}
 	req := &binance.Request{Method: "POST", Path: "/dapi/v1/batchOrders"}
 	if len(p.BatchOrders) > 0 {
 		b, err := json.Marshal(p.BatchOrders)
@@ -541,6 +554,15 @@ type CancelBatchOrdersParams struct {
 // CancelBatchOrders sends DELETE /dapi/v1/batchOrders (signed).
 // This operation changes server state. It is never retried automatically by this package.
 func (c *Client) CancelBatchOrders(ctx context.Context, p CancelBatchOrdersParams) (out []CancelBatchOrdersResult, err error) {
+	if len(p.OrderIDList) == 0 && len(p.OrigClientOrderIDList) == 0 {
+		return out, fmt.Errorf("CancelBatchOrders: at least one of orderIdList or origClientOrderIdList must be non-empty")
+	}
+	if len(p.OrderIDList) > 10 {
+		return out, fmt.Errorf("CancelBatchOrders: orderIdList contains %d items; maximum is 10", len(p.OrderIDList))
+	}
+	if len(p.OrigClientOrderIDList) > 10 {
+		return out, fmt.Errorf("CancelBatchOrders: origClientOrderIdList contains %d items; maximum is 10", len(p.OrigClientOrderIDList))
+	}
 	req := &binance.Request{Method: "DELETE", Path: "/dapi/v1/batchOrders"}
 	req.SetParam("symbol", p.Symbol)
 	if len(p.OrderIDList) > 0 {

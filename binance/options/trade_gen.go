@@ -5,6 +5,7 @@ package options
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 
 	"github.com/sleep-go/coin-go/binance"
 	"github.com/sleep-go/coin-go/binance/internal/derivrest"
@@ -140,6 +141,12 @@ type PlaceBatchOrdersParams struct {
 // PlaceBatchOrders sends POST /eapi/v1/batchOrders (signed).
 // This operation changes server state. It is never retried automatically by this package.
 func (c *Client) PlaceBatchOrders(ctx context.Context, p PlaceBatchOrdersParams) (out []PlaceBatchOrdersResult, err error) {
+	if len(p.Orders) == 0 {
+		return out, fmt.Errorf("PlaceBatchOrders: orders must not be empty")
+	}
+	if len(p.Orders) > 10 {
+		return out, fmt.Errorf("PlaceBatchOrders: orders contains %d items; maximum is 10", len(p.Orders))
+	}
 	req := &binance.Request{Method: "POST", Path: "/eapi/v1/batchOrders"}
 	if len(p.Orders) > 0 {
 		b, err := json.Marshal(p.Orders)
@@ -187,6 +194,9 @@ type CancelBatchOrdersParams struct {
 // CancelBatchOrders sends DELETE /eapi/v1/batchOrders (signed).
 // This operation changes server state. It is never retried automatically by this package.
 func (c *Client) CancelBatchOrders(ctx context.Context, p CancelBatchOrdersParams) (out []CancelBatchOrdersResult, err error) {
+	if len(p.OrderIDs) == 0 && len(p.ClientOrderIDs) == 0 {
+		return out, fmt.Errorf("CancelBatchOrders: at least one of orderIds or clientOrderIds must be non-empty")
+	}
 	req := &binance.Request{Method: "DELETE", Path: "/eapi/v1/batchOrders"}
 	req.SetParam("symbol", p.Symbol)
 	if len(p.OrderIDs) > 0 {
