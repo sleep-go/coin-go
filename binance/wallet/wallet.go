@@ -12,15 +12,20 @@ import (
 	"github.com/sleep-go/coin-go/pkg/utils"
 )
 
-func signed[T any](ctx context.Context, c *binance.Client, req *binance.Request) (T, error) {
-	var zero T
+func sendSigned(ctx context.Context, c *binance.Client, req *binance.Request) (*http.Response, error) {
 	resp, err := c.Do(ctx, req.SetNeedSign(true))
+	// net/http transport errors include the full signed request URL.
+	// Drop that URL rather than exposing signatures and account parameters.
+	if transportErr, ok := err.(*url.Error); ok {
+		return nil, &url.Error{Op: transportErr.Op, URL: req.Path, Err: transportErr.Err}
+	}
+	return resp, err
+}
+
+func signed[T any](ctx context.Context, c *binance.Client, req *binance.Request) (T, error) {
+	resp, err := sendSigned(ctx, c, req)
 	if err != nil {
-		// net/http transport errors include the full signed request URL.
-		// Drop that URL rather than exposing signatures and account parameters.
-		if transportErr, ok := err.(*url.Error); ok {
-			return zero, &url.Error{Op: transportErr.Op, URL: req.Path, Err: transportErr.Err}
-		}
+		var zero T
 		return zero, err
 	}
 	return utils.ParseHttpResponse[T](resp)
