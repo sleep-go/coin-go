@@ -1,4 +1,4 @@
-// Package hkstocks provides Binance's read-only HK Stocks market-data API.
+// Package hkstocks provides read-only access to Binance's HK Stocks APIs.
 package hkstocks
 
 import (
