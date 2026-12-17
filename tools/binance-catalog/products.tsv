@@ -1,0 +1,39 @@
+product	catalog_count	protocols	go_client	catalog_slug
+Spot Trading	118	REST|WS|Streams	spot	core-trading-spot-trading
+Futures (USDⓈ-M)	133	REST|WS|Streams	derivativestradingusdsfutures	core-trading-derivatives-trading-usd-s-m-futures
+Futures (COIN-M)	101	REST|WS|Streams	derivativestradingcoinfutures	core-trading-derivatives-trading-coin-m-futures
+Options	54	REST|Streams	derivativestradingoptions	core-trading-derivatives-trading-options
+Margin	70	REST	margintrading	core-trading-margin-trading
+Wallet	51	REST	wallet	core-trading-wallet
+Convert	9	REST	convert	core-trading-convert
+Portfolio Margin	114	REST	derivativestradingportfoliomargin	advanced-trading-derivatives-trading-portfolio-margin
+Portfolio Margin Pro	25	REST	derivativestradingportfoliomarginpro	advanced-trading-derivatives-trading-portfolio-margin-pro
+Algo Trading	12	REST	algo	advanced-trading-algo-trading
+Copy Trading	2	REST	copytrading	advanced-trading-copy-trading
+Institutional Loan	16	REST	-	advanced-trading-institutional-loan
+Alpha Trading	19	REST|Streams	alpha	advanced-trading-alpha-trading
+HK Stocks Trading	20	REST	-	advanced-trading-hk-stocks-trading
+FPSL	8	REST	-	advanced-trading-fpsl
+Stock Option Trading	19	REST|Streams	-	advanced-trading-stock-option-trading
+Stocks Trading	25	REST|Streams	stocks	advanced-trading-stocks-trading
+Sub Account	50	REST	subaccount	vip-and-institutional-sub-account
+Spot Block Matching	7	REST	-	vip-and-institutional-spot-block-matching
+VIP Service	12	REST	-	vip-and-institutional-vip-service
+Portfolio Account	9	REST	-	vip-and-institutional-portfolio-account
+Link Plus	8	REST	-	vip-and-institutional-link-plus
+Crypto-As-A-Service (CAAS)	35	REST	-	vip-and-institutional-caas
+Crypto-As-A-Service (CAAS) Markup	10	REST	-	vip-and-institutional-vip-caas
+KYC SaaS	12	REST	-	vip-and-institutional-kyc-saas
+OMS Toolkit	23	REST	-	vip-and-institutional-oms
+Staking	37	REST	staking	investment-and-services-staking
+Crypto Loan	12	REST	cryptoloan	investment-and-services-crypto-loan
+VIP Loan	14	REST	viploan	investment-and-services-vip-loan
+C2C	1	REST	c2c	investment-and-services-c2-c
+Fiat	5	REST	fiat	investment-and-services-fiat
+Gift Card	6	REST	giftcard	investment-and-services-gift-card
+Rebate	1	REST	rebate	investment-and-services-rebate
+Simple Earn	41	REST	simpleearn	investment-and-services-simple-earn
+Discount Buy	4	REST	-	investment-and-services-discount-buy
+Dual Investment	4	REST	dualinvestment	investment-and-services-dual-investment
+Pay	1	REST	pay	investment-and-services-pay
+Prediction Trading	51	REST|Streams	w3wprediction	web3-wallet-prediction-trading
