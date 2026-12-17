@@ -3,6 +3,7 @@ package trading
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 
 	"github.com/sleep-go/coin-go/binance"
@@ -40,6 +41,11 @@ type UpdateOrderRequest struct {
 	Quantity          *string              `json:"quantity"`                    //下单数量,使用closePosition不支持此参数。
 	Price             *string              `json:"price,omitempty"`             //委托价格
 	PriceMatch        enums.PriceMatchType `json:"priceMatch,omitempty"`        //OPPONENT/ OPPONENT_5/ OPPONENT_10/ OPPONENT_20/QUEUE/ QUEUE_5/ QUEUE_10/ QUEUE_20；不能与price同时传
+	// ModifyID is a non-unique client correlation identifier, including zero.
+	ModifyID *int64 `json:"modifyId,omitempty"`
+	// ReduceOnly is supported by single-order amendment only; it does not
+	// change the original order’s reduce-only attribute.
+	ReduceOnly *bool `json:"-"`
 }
 type updateOrderResponse struct {
 	Code                    int                    `json:"code,omitempty"`
@@ -49,6 +55,7 @@ type updateOrderResponse struct {
 	Pair                    string                 `json:"pair"`
 	Status                  enums.StatusType       `json:"status"`
 	ClientOrderId           string                 `json:"clientOrderId"`
+	ModifyID                *int64                 `json:"modifyId,omitempty"`
 	Price                   string                 `json:"price"`
 	AvgPrice                string                 `json:"avgPrice"`
 	OrigQty                 string                 `json:"origQty"`
@@ -100,6 +107,18 @@ func (c *UpdateOrderRequest) SetPrice(price string) *UpdateOrderRequest {
 	return c
 }
 
+// SetModifyID sets the optional correlation ID for a single or batch amendment.
+func (c *UpdateOrderRequest) SetModifyID(id int64) *UpdateOrderRequest {
+	c.ModifyID = &id
+	return c
+}
+
+// SetReduceOnly sets the optional validation flag for a single amendment.
+func (c *UpdateOrderRequest) SetReduceOnly(reduceOnly bool) *UpdateOrderRequest {
+	c.ReduceOnly = &reduceOnly
+	return c
+}
+
 func NewUpdateOrder(client *binance.Client, symbol string) UpdateOrder {
 	return &UpdateOrderRequest{Client: client, Symbol: symbol}
 }
@@ -116,6 +135,12 @@ func (c *UpdateOrderRequest) Call(ctx context.Context) (body *updateOrderRespons
 	req.SetParam("quantity", c.Quantity)
 	req.SetParam("price", c.Price)
 	req.SetOptionalParam("priceMatch", c.PriceMatch)
+	if c.ModifyID != nil {
+		req.SetParam("modifyId", *c.ModifyID)
+	}
+	if c.ReduceOnly != nil {
+		req.SetParam("reduceOnly", *c.ReduceOnly)
+	}
 	resp, err := c.Do(ctx, req)
 	if err != nil {
 		c.Debugf("UpdateOrderRequest response err:%v", err)
@@ -136,6 +161,11 @@ func (c *UpdateOrderRequest) CallBatch(ctx context.Context, data []*UpdateOrderR
 		Path:   consts.FApiBatchOrders,
 	}
 	req.SetNeedSign(true)
+	for _, order := range data {
+		if order != nil && order.ReduceOnly != nil {
+			return nil, fmt.Errorf("binance futures: reduceOnly is only supported for single-order amendment")
+		}
+	}
 	bytes, err := json.Marshal(data)
 	if err != nil {
 		return nil, err

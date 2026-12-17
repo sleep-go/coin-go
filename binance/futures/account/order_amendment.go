@@ -45,7 +45,8 @@ type orderAmendmentResponse struct {
 			Before string `json:"before"`
 			After  string `json:"after"`
 		} `json:"origQty"`
-		Count int `json:"count"` // 修改记数，代表该修改记录是这笔订单第几次修改
+		Count    int    `json:"count"` // 修改记数，代表该修改记录是这笔订单第几次修改
+		ModifyID *int64 `json:"modifyId,omitempty"`
 	} `json:"amendment"`
 }
 
