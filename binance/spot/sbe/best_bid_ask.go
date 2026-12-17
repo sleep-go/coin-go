@@ -1,5 +1,5 @@
 // Package sbe decodes offline Binance Spot market stream payloads.
-// Only BestBidAskStreamEvent (schema 1, version 0) is supported.
+// BestBidAskStreamEvent and TradesStreamEvent (schema 1, version 0) are supported.
 // It does not open connections or decode REST, FIX or JSON messages.
 //
 // Sources:
@@ -64,27 +64,19 @@ type BestBidAsk struct {
 // DecodeBestBidAsk decodes exactly one <symbol>@bestBidAsk binary payload,
 // without WebSocket framing. The caller may reuse the buffer after return.
 func DecodeBestBidAsk(payload []byte) (BestBidAsk, error) {
-	const headerSize, blockSize = 8, 50
-	if len(payload) < headerSize {
-		return BestBidAsk{}, fmt.Errorf("%w: short header", ErrMalformed)
+	const blockSize = 50
+	body, err := payloadBody(payload, 10001, blockSize)
+	if err != nil {
+		return BestBidAsk{}, err
 	}
-	le := binary.LittleEndian
-	block, template, schema, version := le.Uint16(payload), le.Uint16(payload[2:]), le.Uint16(payload[4:]), le.Uint16(payload[6:])
-	if schema != 1 || version != 0 || template != 10001 {
-		return BestBidAsk{}, fmt.Errorf("%w: schema %d version %d template %d", ErrUnsupported, schema, version, template)
-	}
-	body := payload[headerSize:]
-	if block != blockSize || len(body) < blockSize+1 {
-		return BestBidAsk{}, fmt.Errorf("%w: invalid block length or missing symbol length", ErrMalformed)
-	}
-	symbol := body[blockSize+1:]
-	if len(symbol) == 0 || len(symbol) != int(body[blockSize]) || body[blockSize] == 0xff || !utf8.Valid(symbol) {
-		return BestBidAsk{}, fmt.Errorf("%w: invalid symbol", ErrMalformed)
+	symbol, err := readSymbol(body[blockSize:])
+	if err != nil {
+		return BestBidAsk{}, err
 	}
 
 	// The fixed block is packed: the first mantissa starts immediately after
 	// the two single-byte exponents, without alignment padding.
-	read := func(offset int) int64 { return int64(le.Uint64(body[offset:])) }
+	read := func(offset int) int64 { return wireInt64(body[offset:]) }
 	event, id := read(0), read(8)
 	priceExp, qtyExp := int8(body[16]), int8(body[17])
 	bid, bidQty, ask, askQty := read(18), read(26), read(34), read(42)
@@ -101,3 +93,28 @@ func DecodeBestBidAsk(payload []byte) (BestBidAsk, error) {
 		AskPrice: Decimal{ask, priceExp}, AskQty: Decimal{askQty, qtyExp},
 	}, nil
 }
+
+func payloadBody(payload []byte, wantTemplate, wantBlock uint16) ([]byte, error) {
+	const headerSize = 8
+	if len(payload) < headerSize {
+		return nil, fmt.Errorf("%w: short header", ErrMalformed)
+	}
+	le := binary.LittleEndian
+	block, template, schema, version := le.Uint16(payload), le.Uint16(payload[2:]), le.Uint16(payload[4:]), le.Uint16(payload[6:])
+	if schema != 1 || version != 0 || template != wantTemplate {
+		return nil, fmt.Errorf("%w: schema %d version %d template %d", ErrUnsupported, schema, version, template)
+	}
+	body := payload[headerSize:]
+	if block != wantBlock || len(body) < int(wantBlock) {
+		return nil, fmt.Errorf("%w: invalid block length", ErrMalformed)
+	}
+	return body, nil
+}
+
+func readSymbol(tail []byte) (string, error) {
+	if len(tail) < 2 || tail[0] == 0xff || len(tail)-1 != int(tail[0]) || !utf8.Valid(tail[1:]) {
+		return "", fmt.Errorf("%w: invalid symbol", ErrMalformed)
+	}
+	return string(tail[1:]), nil
+}
+func wireInt64(b []byte) int64 { return int64(binary.LittleEndian.Uint64(b)) }
