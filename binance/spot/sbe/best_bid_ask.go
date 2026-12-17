@@ -1,5 +1,5 @@
 // Package sbe decodes offline Binance Spot market stream payloads.
-// BestBidAskStreamEvent and TradesStreamEvent (schema 1, version 0) are supported.
+// Trades, Best Bid/Ask, Depth Snapshot and Depth Diff are supported (schema 1, version 0).
 // It does not open connections or decode REST, FIX or JSON messages.
 //
 // Sources:
