@@ -4,12 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"strings"
 
 	"github.com/sleep-go/coin-go/binance"
-	"github.com/sleep-go/coin-go/pkg/utils"
 )
 
 // HistoryPageFilter holds optional Unix-millisecond bounds and pagination.
@@ -74,18 +72,8 @@ func ExchangeSmallLiabilities(ctx context.Context, c *binance.Client, assets []s
 		}
 	}
 	req := &binance.Request{Method: http.MethodPost, Path: "/sapi/v1/margin/exchange-small-liability"}
-	req.SetParam("assetNames", strings.Join(assets, ",")).SetNeedSign(true)
-	resp, err := c.Do(ctx, req)
-	if err != nil {
-		return err
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		_, err = utils.ParseHttpResponse[struct{}](resp)
-		return err
-	}
-	defer resp.Body.Close()
-	_, err = io.Copy(io.Discard, resp.Body)
-	return err
+	req.SetParam("assetNames", strings.Join(assets, ","))
+	return doSignedNoContent(ctx, c, req)
 }
 
 // GetSmallLiabilityHistory queries a conversion history page. Defaults of 1

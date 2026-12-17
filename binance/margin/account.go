@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strings"
 
 	"github.com/sleep-go/coin-go/binance"
@@ -14,11 +15,21 @@ import (
 
 func query[T any](ctx context.Context, c *binance.Client, req *binance.Request) (T, error) {
 	var zero T
-	resp, err := c.Do(ctx, req)
+	resp, err := send(ctx, c, req)
 	if err != nil {
 		return zero, err
 	}
 	return utils.ParseHttpResponse[T](resp)
+}
+
+// Strip the full request URL on errors: it can include signatures, client
+// order details, and identifiers of low-latency API keys.
+func send(ctx context.Context, c *binance.Client, req *binance.Request) (*http.Response, error) {
+	resp, err := c.Do(ctx, req)
+	if u, ok := err.(*url.Error); ok {
+		return nil, &url.Error{Op: u.Op, URL: req.Path, Err: u.Err}
+	}
+	return resp, err
 }
 
 // CapitalFlowFilter filters margin ledger entries. Times are Unix milliseconds.
