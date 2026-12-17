@@ -77,7 +77,19 @@ func (r *Request) SetOptionalParam(key string, value any) *Request {
 	r.query.Set(key, fmt.Sprintf("%v", value))
 	return r
 }
+
+// SetFormParam sets a URL-encoded body field. Signed requests include the
+// encoded form in the signature.
+func (r *Request) SetFormParam(key, value string) *Request {
+	if r.form == nil {
+		r.form = url.Values{}
+	}
+	r.form.Set(key, value)
+	return r
+}
+
 func (r *Request) Reset() *Request {
+	r.form = nil
 	r.query = nil
 	return r
 }
