@@ -75,11 +75,22 @@ func TestCOINMMarketStreams(t *testing.T) {
 			}(e[0])
 		})
 	})
-	t.Run("index price", func(t *testing.T) {
-		derivtest.CheckStream(t, "/ws/btcusd@indexPrice@1s", `{"e":"indexPriceUpdate","i":"BTCUSD","p":"9636.57860000"}`, func(ctx context.Context, base string, f func(IndexPriceEvent) error) error {
-			return (MarketStreams{BaseURL: base}).IndexPrice(ctx, pair, true, f)
-		}, func(e IndexPriceEvent) bool { return e.Pair == pair && e.IndexPrice == "9636.57860000" })
-	})
+	for _, tc := range []struct {
+		name, event, data string
+		fast              bool
+	}{
+		{"index price current", "IndexUpdate", `{"e":"IndexUpdate","E":1797480000001,"s":"BTCUSD","p":"9636.578600000000000001"}`, false},
+		{"index price legacy field and fast argument", "indexPriceUpdate", `{"e":"indexPriceUpdate","E":1797480000001,"i":"BTCUSD","p":"9636.578600000000000001"}`, true},
+		{"index price current field wins", "indexPriceUpdate", `{"e":"indexPriceUpdate","E":1797480000001,"i":"ETHUSD","s":"BTCUSD","p":"9636.578600000000000001"}`, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			derivtest.CheckStream(t, "/ws/btcusd@indexPrice", tc.data, func(ctx context.Context, base string, f func(IndexPriceEvent) error) error {
+				return (MarketStreams{BaseURL: base}).IndexPrice(ctx, pair, tc.fast, f)
+			}, func(e IndexPriceEvent) bool {
+				return e.Event == tc.event && e.EventTime == 1797480000001 && e.Pair == pair && e.IndexPrice == "9636.578600000000000001"
+			})
+		})
+	}
 	t.Run("all book tickers", func(t *testing.T) {
 		derivtest.CheckStream(t, "/ws/!bookTicker", `{"e":"bookTicker","E":1591268628166,"s":"BTCUSD_PERP","ps":"BTCUSD","b":"9548.1","B":"52","a":"9548.5","A":"11","u":17242169,"st":2}`, func(ctx context.Context, base string, f func(BookTickerEvent) error) error {
 			return (MarketStreams{BaseURL: base}).AllBookTickers(ctx, f)
