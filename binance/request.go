@@ -19,13 +19,14 @@ import (
 )
 
 type Request struct {
-	Method   string //请求方法
-	Path     string //请求路径
-	query    url.Values
-	form     url.Values
-	needSign bool
-	jsonBody []byte
-	signForm bool
+	Method         string //请求方法
+	Path           string //请求路径
+	query          url.Values
+	form           url.Values
+	needSign       bool
+	jsonBody       []byte
+	signForm       bool
+	wsNumberParams map[string]struct{}
 }
 
 func (r *Request) SetNeedSign(needSign bool) *Request {
@@ -53,6 +54,23 @@ func (r *Request) SetParam(key string, value any) *Request {
 	}
 	return r
 }
+
+// SetWSNumberParam opts a request parameter into JSON-number encoding for
+// WebSocket requests. Its lexical value is retained for signing, without a
+// float conversion. Use it only when the product contract requires a number;
+// ordinary SetParam fields keep the existing defaults.
+func (r *Request) SetWSNumberParam(key string, value json.Number) error {
+	if _, err := json.Marshal(value); err != nil || value == "" {
+		return fmt.Errorf("invalid WebSocket number parameter %q", key)
+	}
+	if r.wsNumberParams == nil {
+		r.wsNumberParams = make(map[string]struct{})
+	}
+	r.wsNumberParams[key] = struct{}{}
+	r.SetParam(key, value.String())
+	return nil
+}
+
 func (r *Request) SetOptionalParam(key string, value any) *Request {
 	if r.query == nil {
 		r.query = url.Values{}
@@ -117,6 +135,7 @@ func (r *Request) Reset() *Request {
 	r.form = nil
 	r.jsonBody = nil
 	r.query = nil
+	r.wsNumberParams = nil
 	return r
 }
 func signPayload(payload string, privateKey any) string {

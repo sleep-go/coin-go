@@ -34,6 +34,7 @@ func TestCOINMWebSocketCatalog(t *testing.T) {
 	clientID := "abc:/保留"
 	const price = "58296.410000000000000001"
 	const symbol = "BTCUSD_PERP"
+	const contracts = "9007199254740993.00000000000000000100"
 
 	cases := []struct {
 		method, result string
@@ -76,8 +77,8 @@ func TestCOINMWebSocketCatalog(t *testing.T) {
 				t.Fatalf("order.modify: result=%+v error=%v", got, err)
 			}
 		}},
-		{method: "order.place", result: `{"orderId":9007199254740993,"symbol":"BTCUSD_PERP","pair":"BTCUSD","price":"58296.410000000000000001","status":"NEW"}`, params: map[string]string{"symbol": `"BTCUSD_PERP"`, "side": `"BUY"`, "type": `"LIMIT"`, "price": `"58296.410000000000000001"`, "quantity": `"1"`, "timeInForce": `"GTC"`, "reduceOnly": `"false"`}, call: func(t *testing.T, c *wsapi.Client) {
-			got, err := c.PlaceOrder(ctx, coinm.PlaceOrderParams{Symbol: symbol, Side: "BUY", Type: "LIMIT", Price: price, Quantity: "1", TimeInForce: "GTC", ReduceOnly: "false"})
+		{method: "order.place", result: `{"orderId":9007199254740993,"symbol":"BTCUSD_PERP","pair":"BTCUSD","price":"58296.410000000000000001","status":"NEW"}`, params: map[string]string{"symbol": `"BTCUSD_PERP"`, "side": `"BUY"`, "type": `"LIMIT"`, "price": `"58296.410000000000000001"`, "quantity": contracts, "timeInForce": `"GTC"`, "reduceOnly": `"false"`}, call: func(t *testing.T, c *wsapi.Client) {
+			got, err := c.PlaceOrder(ctx, coinm.PlaceOrderParams{Symbol: symbol, Side: "BUY", Type: "LIMIT", Price: price, Quantity: contracts, TimeInForce: "GTC", ReduceOnly: "false"})
 			if err != nil || got == nil || got.Status != 200 || len(got.RateLimits) != 1 || got.RateLimits[0].Count != 2 || got.Result.OrderID != id || got.Result.Price != price {
 				t.Fatalf("order.place: result=%+v error=%v", got, err)
 			}
@@ -238,6 +239,12 @@ func TestCOINMWebSocketRejectsInvalidEndpointAndOrder(t *testing.T) {
 	}
 	if _, err := c.CancelOrder(ctx, coinm.CancelOrderParams{Symbol: "BTCUSD_PERP"}); err == nil || !strings.Contains(err.Error(), "orderId") {
 		t.Errorf("missing order ID error: %v", err)
+	}
+	for _, badQty := range []string{"", "0", "0.00000", "-1", "01", "1.", ".1", "+1", "1e1", " NaN", "1 ", `"1"`, "null"} {
+		_, err := c.PlaceOrder(ctx, coinm.PlaceOrderParams{Symbol: "BTCUSD_PERP", Side: "BUY", Type: "LIMIT", Price: "123.45", TimeInForce: "GTC", Quantity: badQty})
+		if err == nil || !strings.Contains(err.Error(), "quantity") {
+			t.Errorf("invalid quantity %q: %v", badQty, err)
+		}
 	}
 	keyless, err := wsapi.New("", "", endpoint)
 	if err != nil {

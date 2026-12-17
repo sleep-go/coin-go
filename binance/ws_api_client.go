@@ -217,7 +217,7 @@ func (c *Client) writeWSAPI(ctx context.Context, req *Request, msg *WsReqMsg, ch
 		}
 		r.SetParam("signature", signature)
 	}
-	params, err := wsAPIParams(r.query)
+	params, err := wsAPIParams(r.query, r.wsNumberParams)
 	if err != nil {
 		return err
 	}
@@ -267,7 +267,7 @@ func wsSignaturePayload(query map[string][]string) string {
 
 // Request stores REST parameters as strings. Convert known Binance WebSocket
 // fields using their wire types; never infer a type for arbitrary strings.
-func wsAPIParams(query map[string][]string) (map[string]any, error) {
+func wsAPIParams(query map[string][]string, numberParams map[string]struct{}) (map[string]any, error) {
 	params := make(map[string]any, len(query))
 	for k, v := range query {
 		if len(v) == 0 {
@@ -309,7 +309,11 @@ func wsAPIParams(query map[string][]string) (map[string]any, error) {
 			}
 			params[k] = symbols
 		default:
-			params[k] = value
+			if _, numeric := numberParams[k]; numeric {
+				params[k] = json.Number(value)
+			} else {
+				params[k] = value
+			}
 		}
 	}
 	return params, nil

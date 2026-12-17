@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"slices"
 	"strings"
 
 	"github.com/sleep-go/coin-go/binance"
@@ -65,7 +66,7 @@ func (e *APIError) Error() string {
 	return fmt.Sprintf("COIN-M websocket status %d, code %d: %s", e.Status, e.Code, e.Message)
 }
 
-func send[T any](ctx context.Context, c *Client, method string, signed bool, params any) (*Response[T], error) {
+func send[T any](ctx context.Context, c *Client, method string, signed bool, params any, wsNumberFields ...string) (*Response[T], error) {
 	if ctx == nil || c == nil || c.transport == nil {
 		return nil, fmt.Errorf("coinm wsapi: context and constructed client required")
 	}
@@ -74,7 +75,7 @@ func send[T any](ctx context.Context, c *Client, method string, signed bool, par
 	}
 	req := (&binance.Request{Path: method}).SetNeedSign(signed)
 	if params != nil {
-		if err := setParams(req, params); err != nil {
+		if err := setParams(req, params, wsNumberFields); err != nil {
 			return nil, err
 		}
 	}
@@ -100,7 +101,7 @@ func send[T any](ctx context.Context, c *Client, method string, signed bool, par
 
 // Preserve integers and decimal strings when bridging typed, tagged request
 // fields to the common WebSocket request builder.
-func setParams(req *binance.Request, params any) error {
+func setParams(req *binance.Request, params any, wsNumberFields []string) error {
 	raw, err := json.Marshal(params)
 	if err != nil {
 		return err
@@ -112,6 +113,12 @@ func setParams(req *binance.Request, params any) error {
 		return err
 	}
 	for k, v := range p {
+		if slices.Contains(wsNumberFields, k) {
+			if err := req.SetWSNumberParam(k, json.Number(fmt.Sprint(v))); err != nil {
+				return err
+			}
+			continue
+		}
 		switch v.(type) {
 		case string, json.Number, bool:
 			req.SetParam(k, v)

@@ -36,3 +36,16 @@ The independent REST fixtures check unsigned, API-key-only and signed
 requests, exact decimal/identifier preservation, and no retry after a
 transmission failure response. These are offline; counts do not imply
 verification against a live exchange, full schema proof, or account permissions.
+
+### WebSocket order quantities
+
+Native COIN-M `order.place` sends a positive quantity as a JSON number
+without a float conversion and keeps price as a decimal string. This follows
+the [official request-format example](https://developers.binance.com/en/docs/products/derivatives-trading-coin-futures/websocket-api-general-info#websocket-api-request-format),
+the [trade catalog](https://developers.binance.com/en/docs/catalog/core-trading-derivatives-trading-coin-m-futures/api/ws-api/trade#new-order),
+and the pinned official Go connector's quantity type. Binance also shows a
+quoted quantity in its Python signing example, and the modify curl example
+quotes price and quantity despite the catalog's numeric labels. The SDK
+does not infer changes to modify or algo-order encoding from that conflict.
+The tests check lexical precision and signatures offline; they do not establish
+what the live exchange accepts in each variant.

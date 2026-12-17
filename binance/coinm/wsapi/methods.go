@@ -3,6 +3,7 @@ package wsapi
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"strings"
 
 	"github.com/sleep-go/coin-go/binance/coinm"
@@ -90,12 +91,21 @@ func (c *Client) ModifyOrder(ctx context.Context, p coinm.ModifyOrderParams) (*R
 	return send[coinm.ModifyOrderResult](ctx, c, "order.modify", true, p)
 }
 
+var orderQuantityPattern = regexp.MustCompile(`^(0|[1-9][0-9]*)(\.[0-9]+)?$`)
+
 // PlaceOrder sends one regular order. After a timeout, check its status before resending.
+// Quantity, when sent, is a plain positive decimal encoded as a JSON number; price remains a JSON string.
 func (c *Client) PlaceOrder(ctx context.Context, p coinm.PlaceOrderParams) (*Response[coinm.PlaceOrderResult], error) {
 	if strings.TrimSpace(p.Symbol) == "" || strings.TrimSpace(p.Type) == "" || !validSide(p.Side) {
 		return nil, fmt.Errorf("coinm wsapi: symbol, type and BUY/SELL side required")
 	}
-	return send[coinm.PlaceOrderResult](ctx, c, "order.place", true, p)
+	if p.Quantity == "" && (p.Type == "LIMIT" || p.Type == "MARKET") {
+		return nil, fmt.Errorf("coinm wsapi: quantity required for %s orders", p.Type)
+	}
+	if p.Quantity != "" && (!orderQuantityPattern.MatchString(p.Quantity) || !strings.ContainsAny(p.Quantity, "123456789")) {
+		return nil, fmt.Errorf("coinm wsapi: quantity must be a positive plain decimal")
+	}
+	return send[coinm.PlaceOrderResult](ctx, c, "order.place", true, p, "quantity")
 }
 
 // PlaceAlgoOrder sends one conditional order.
