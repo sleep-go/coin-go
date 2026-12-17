@@ -2,6 +2,7 @@ package stream
 
 import (
 	"context"
+	"io"
 	"net/http"
 
 	"github.com/sleep-go/coin-go/binance"
@@ -27,6 +28,8 @@ type userDataStreamResponse struct {
 	ListenKey string `json:"listenKey"` //用于订阅的数据流名
 }
 
+// NewUserDataStream creates a legacy REST listen-key request.
+// Deprecated: use SubscribeSignature or Logon and Subscribe for Spot.
 func NewUserDataStream(client *binance.Client) UserDataStream {
 	return &userDataStreamRequest{Client: client}
 }
@@ -58,12 +61,7 @@ func (o *userDataStreamRequest) CallUpdate(ctx context.Context) (err error) {
 		Path:   consts.ApiStreamUserDataStream,
 	}
 	req.SetParam("listenKey", o.listenKey)
-	_, err = o.Do(ctx, req)
-	if err != nil {
-		o.Debugf("userDataStreamRequest response err:%v", err)
-		return err
-	}
-	return nil
+	return o.doListenKey(ctx, req)
 }
 
 // CallDelete 关闭用户数据流 (USER_STREAM)
@@ -73,12 +71,21 @@ func (o *userDataStreamRequest) CallDelete(ctx context.Context) (err error) {
 		Path:   consts.ApiStreamUserDataStream,
 	}
 	req.SetParam("listenKey", o.listenKey)
-	_, err = o.Do(ctx, req)
+	return o.doListenKey(ctx, req)
+}
+
+func (o *userDataStreamRequest) doListenKey(ctx context.Context, req *binance.Request) error {
+	resp, err := o.Do(ctx, req)
 	if err != nil {
-		o.Debugf("userDataStreamRequest response err:%v", err)
 		return err
 	}
-	return nil
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		_, err = utils.ParseHttpResponse[struct{}](resp)
+		return err
+	}
+	defer resp.Body.Close()
+	_, err = io.Copy(io.Discard, resp.Body)
+	return err
 }
 
 // ****************************** Websocket Api *******************************
@@ -94,6 +101,8 @@ type WsApiUserDataStreamResponse struct {
 	Result *userDataStreamResponse `json:"result"`
 }
 
+// NewWsApiUserDataStream creates a legacy WebSocket listen-key request.
+// Deprecated: use SubscribeSignature or Logon and Subscribe for Spot.
 func NewWsApiUserDataStream(c *binance.Client) WsApiUserDataStream {
 	return &userDataStreamRequest{Client: c}
 }
