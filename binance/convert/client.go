@@ -147,7 +147,7 @@ type LimitOrderStatus struct {
 
 // PlaceLimitOrder can create a live limit conversion order. It does not retry.
 func (c *Client) PlaceLimitOrder(ctx context.Context, p LimitOrderParams) (*LimitOrderStatus, error) {
-	if p.BaseAsset == "" || p.QuoteAsset == "" || p.LimitPrice == "" || p.Side == "" || p.WalletType == "" || p.ExpiredType == "" || (p.BaseAmount == "") == (p.QuoteAmount == "") {
+	if p.BaseAsset == "" || p.QuoteAsset == "" || p.LimitPrice == "" || p.Side == "" || p.ExpiredType == "" || (p.BaseAmount == "") == (p.QuoteAmount == "") {
 		return nil, fmt.Errorf("binance convert: missing limit order fields or an unambiguous amount")
 	}
 	return call[*LimitOrderStatus](ctx, c, http.MethodPost, "/limit/placeOrder", true, param{"baseAsset", p.BaseAsset}, param{"quoteAsset", p.QuoteAsset}, param{"limitPrice", p.LimitPrice}, param{"baseAmount", p.BaseAmount}, param{"quoteAmount", p.QuoteAmount}, param{"side", p.Side}, param{"walletType", p.WalletType}, param{"expiredType", p.ExpiredType})

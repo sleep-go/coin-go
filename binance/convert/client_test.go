@@ -63,8 +63,8 @@ func TestConvertEndpoints(t *testing.T) {
 			}
 			return e
 		}},
-		{"place limit", "POST", "/limit/placeOrder", "baseAmount=0.1&baseAsset=BTC&expiredType=1_D&limitPrice=1000.1234&quoteAsset=USDT&side=BUY&walletType=SPOT", `{"orderId":11,"status":"NEW"}`, true, func(c *convert.Client) error {
-			_, e := c.PlaceLimitOrder(ctx, convert.LimitOrderParams{BaseAsset: "BTC", QuoteAsset: "USDT", BaseAmount: "0.1", LimitPrice: "1000.1234", Side: "BUY", WalletType: "SPOT", ExpiredType: "1_D"})
+		{"place limit", "POST", "/limit/placeOrder", "baseAmount=0.1&baseAsset=BTC&expiredType=1_D&limitPrice=1000.1234&quoteAsset=USDT&side=BUY", `{"orderId":11,"status":"NEW"}`, true, func(c *convert.Client) error {
+			_, e := c.PlaceLimitOrder(ctx, convert.LimitOrderParams{BaseAsset: "BTC", QuoteAsset: "USDT", BaseAmount: "0.1", LimitPrice: "1000.1234", Side: "BUY", ExpiredType: "1_D"})
 			return e
 		}},
 		{"cancel limit", "POST", "/limit/cancelOrder", "orderId=11", `{"orderId":11,"status":"CANCELED"}`, true, func(c *convert.Client) error { _, e := c.CancelLimitOrder(ctx, 11); return e }},
