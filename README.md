@@ -4,6 +4,8 @@ coin-go 是一个面向 Go 开发者的交易所 API 封装库。仓库包含 Bi
 
 ## 安装
 
+当前源码要求 **Go 1.25.0 或更新版本**。本次 gRPC 和 `golang.org/x/net` 安全更新提高了最低 Go 版本；如果你的项目还在用 Go 1.22–1.24，请先升级 Go 再引用这版 SDK。 生产构建建议使用仍受支持且已更新安全补丁的 Go 版本，而不是最低可编译版本。
+
 ```sh
 go get github.com/sleep-go/coin-go
 ```
