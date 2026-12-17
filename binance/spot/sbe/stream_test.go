@@ -202,3 +202,26 @@ func TestStreamPeerClose(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestStreamTerminalRead(t *testing.T) {
+	origin, cfg := loopback(t, func(w http.ResponseWriter, r *http.Request) {
+		ws, err := (&websocket.Upgrader{}).Upgrade(w, r, nil)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		ws.Close()
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+	defer cancel()
+	c, err := dial(ctx, origin, cfg, fakeKey, "btc@trade")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	for range 1050 {
+		if _, err := c.Read(); err == nil {
+			t.Fatal("unexpected success")
+		}
+	}
+}

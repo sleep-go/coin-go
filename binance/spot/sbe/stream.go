@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -46,7 +47,7 @@ type Conn struct {
 	ctx     context.Context
 	streams map[string]bool
 	stop    func() bool
-	once    sync.Once
+	closed  atomic.Bool
 	readMu  sync.Mutex
 }
 
@@ -147,14 +148,14 @@ func dial(ctx context.Context, origin string, cfg *tls.Config, key string, strea
 
 // Close interrupts Read. Concurrent and repeated calls are safe.
 func (c *Conn) Close() error {
-	var err error
-	c.once.Do(func() {
-		c.stop()
-		if c.ws.Close() != nil && c.ctx.Err() == nil {
-			err = errors.New("spot sbe: close failed")
-		}
-	})
-	return err
+	if c.closed.Swap(true) {
+		return nil
+	}
+	c.stop()
+	if c.ws.Close() != nil && c.ctx.Err() == nil {
+		return errors.New("spot sbe: close failed")
+	}
+	return nil
 }
 
 // Read serializes readers. Keep reading to service ping frames. Each message
@@ -163,6 +164,12 @@ func (c *Conn) Close() error {
 func (c *Conn) Read() (Event, error) {
 	c.readMu.Lock()
 	defer c.readMu.Unlock()
+	if c.ctx.Err() != nil {
+		return Event{}, c.ctx.Err()
+	}
+	if c.closed.Load() {
+		return Event{}, net.ErrClosed
+	}
 	typ, p, err := c.ws.ReadMessage()
 	if err != nil {
 		err = errors.New("spot sbe: read failed")
