@@ -1,6 +1,6 @@
-// Package sbe decodes offline Binance Spot market stream payloads.
+// Package sbe streams and decodes Binance Spot market stream payloads.
 // Trades, Best Bid/Ask, Depth Snapshot and Depth Diff are supported (schema 1, version 0).
-// It does not open connections or decode REST, FIX or JSON messages.
+// Dial supports fixed WebSocket subscriptions; the four binary decoders also work offline.
 //
 // Sources:
 // https://github.com/binance/binance-spot-api-docs/blob/bbc11e79619c2f8e864e20f03222d67992ebcce2/sbe-market-data-streams.md
