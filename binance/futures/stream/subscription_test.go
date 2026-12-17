@@ -290,3 +290,57 @@ func TestDynamicSessionRejectsInvalidRoutesAndStreams(t *testing.T) {
 		}
 	}
 }
+
+func TestDynamicPublicSessionMultipleInitialStreamsAndPong(t *testing.T) {
+	const token = "futures-heartbeat"
+	pong := make(chan string, 1)
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Binance's Connect guide gives this multi-raw pattern explicitly for
+		// migrated public sockets, distinct from /public/stream?streams=...
+		if r.URL.Path != "/public/ws/bnbusdt@depth/ethusdt@depth" || r.URL.RawQuery != "" {
+			t.Errorf("unexpected upgrade URL %s", r.URL)
+		}
+		up := websocket.Upgrader{}
+		conn, err := up.Upgrade(w, r, nil)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer conn.Close()
+		conn.SetPongHandler(func(s string) error { pong <- s; return nil })
+		if err := conn.WriteControl(websocket.PingMessage, []byte(token), time.Now().Add(time.Second)); err != nil {
+			t.Error(err)
+			return
+		}
+		if err := conn.WriteJSON(map[string]string{"e": "depthUpdate", "s": "BNBUSDT"}); err != nil {
+			t.Error(err)
+			return
+		}
+		conn.ReadMessage()
+	}))
+	t.Cleanup(s.Close)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	c := Client{BaseURL: "ws" + strings.TrimPrefix(s.URL, "http")}
+	session, err := c.OpenSubscriptions(ctx, PublicRoute, "bnbusdt@depth", "ethusdt@depth")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Close()
+	select {
+	case got := <-pong:
+		if got != token {
+			t.Fatalf("pong payload=%q", got)
+		}
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	select {
+	case event := <-session.Events():
+		if event.Stream != "" || !strings.Contains(string(event.Data), "BNBUSDT") {
+			t.Fatalf("invalid raw event: %+v", event)
+		}
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+}
