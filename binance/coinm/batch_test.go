@@ -127,3 +127,76 @@ func TestBatchCancelRequiresAtLeastOneIdentifier(t *testing.T) {
 		t.Fatalf("valid cancels sent %d requests", calls.Load())
 	}
 }
+
+func TestModifyRequiresPriceAndQuantity(t *testing.T) {
+	var calls atomic.Int32
+	const price = "123.45600000000000000003"
+	const quantity = "1.0"
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		q := r.URL.Query()
+		if r.Method != http.MethodPut || q.Get("signature") == "" {
+			t.Error("expected signed PUT")
+		}
+		switch r.URL.Path {
+		case "/dapi/v1/order":
+			if q.Get("price") != price || q.Get("quantity") != quantity {
+				t.Error("single modification did not preserve price and quantity")
+			}
+			fmt.Fprint(w, `{}`)
+		case "/dapi/v1/batchOrders":
+			var items []map[string]json.RawMessage
+			if err := json.Unmarshal([]byte(q.Get("batchOrders")), &items); err != nil || len(items) != 2 {
+				t.Errorf("decode batch: %d items, %v", len(items), err)
+			}
+			for _, item := range items {
+				if string(item["price"]) != fmt.Sprintf("%q", price) || string(item["quantity"]) != fmt.Sprintf("%q", quantity) {
+					t.Error("batch modification did not preserve price and quantity")
+				}
+			}
+			fmt.Fprint(w, `[]`)
+		default:
+			t.Errorf("unexpected route: %s", r.URL.Path)
+		}
+	}))
+	defer s.Close()
+	c := coinm.NewClient(binance.NewClient("fixture", "not-a-key", s.URL))
+	ctx := context.Background()
+	p := coinm.ModifyOrderParams{Symbol: "BTCUSD_PERP", Side: "BUY", Price: price, Quantity: quantity, OrigClientOrderID: "fixture-1"}
+	item := coinm.ModifyBatchOrdersParamsItem{Symbol: p.Symbol, Side: p.Side, Price: p.Price, Quantity: p.Quantity, OrigClientOrderID: p.OrigClientOrderID}
+	for _, tc := range []struct {
+		field, price, quantity string
+	}{
+		{"price", "", quantity},
+		{"quantity", price, ""},
+		{"price", " \t", quantity},
+		{"quantity", price, " \t"},
+	} {
+		broken := p
+		broken.Price, broken.Quantity = tc.price, tc.quantity
+		if _, err := c.ModifyOrder(ctx, broken); err == nil || !strings.Contains(err.Error(), tc.field) {
+			t.Errorf("missing %s in single order: %v", tc.field, err)
+		}
+		brokenItem := item
+		brokenItem.Price, brokenItem.Quantity = tc.price, tc.quantity
+		brokenItem.OrigClientOrderID = "fixture-2"
+		batch := coinm.ModifyBatchOrdersParams{BatchOrders: []coinm.ModifyBatchOrdersParamsItem{item, brokenItem}}
+		if _, err := c.ModifyBatchOrders(ctx, batch); err == nil || !strings.Contains(err.Error(), "batchOrders[1]."+tc.field) {
+			t.Errorf("missing %s in second item: %v", tc.field, err)
+		}
+	}
+	if calls.Load() != 0 {
+		t.Fatalf("invalid modifications sent %d HTTP requests", calls.Load())
+	}
+	if _, err := c.ModifyOrder(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+	second := item
+	second.OrigClientOrderID = "fixture-2"
+	if _, err := c.ModifyBatchOrders(ctx, coinm.ModifyBatchOrdersParams{BatchOrders: []coinm.ModifyBatchOrdersParamsItem{item, second}}); err != nil {
+		t.Fatal(err)
+	}
+	if calls.Load() != 2 {
+		t.Errorf("valid modifications sent %d HTTP requests", calls.Load())
+	}
+}

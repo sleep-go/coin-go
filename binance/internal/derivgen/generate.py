@@ -83,6 +83,32 @@ def array_checks(op):
     return checks
 
 
+def nonblank_checks(op):
+    schema = op["params"]
+    checks = []
+    nested = {}
+
+    def field_check(key, typ, ref, label, extra=""):
+        if typ not in ("string!", "decimal!"):
+            raise ValueError(f'{op["name"]}: nonBlankParams must name required text or decimal fields')
+        return f'if strings.TrimSpace({ref}.{field(key)}) == "" {{ return out, fmt.Errorf("{op["name"]}: {label} is required"{extra}) }}'
+
+    for key in op.get("nonBlankParams", []):
+        parent, sep, child = key.partition(".")
+        if not sep:
+            checks.append(field_check(key, schema.get(key), "p", key))
+        else:
+            items = schema.get(parent)
+            if not isinstance(items, list):
+                raise ValueError(f'{op["name"]}: {parent} is not an array of objects')
+            nested.setdefault(parent, []).append(field_check(child, items[0].get(child), "item", f'{parent}[%d].{child}', ", i"))
+    for parent, item_checks in nested.items():
+        checks.append(f'for i, item := range p.{field(parent)} {{')
+        checks.extend(item_checks)
+        checks.append("}")
+    return checks
+
+
 def operation(op):
     name, path, verb = op["name"], op["path"], op["method"]
     if verb not in ("GET", "POST", "PUT", "DELETE"):
@@ -91,7 +117,7 @@ def operation(op):
     structs = []
     result = result_type(op["result"], name + "Result", structs)
     signature = "ctx context.Context"
-    body = array_checks(op)
+    body = array_checks(op) + nonblank_checks(op)
     body.append(f'req := &binance.Request{{Method: "{verb}", Path: "{path}"}}')
     if op["params"]:
         params = params_type(op["params"], name + "Params", structs)
@@ -126,6 +152,8 @@ def generate(package):
     for group in sorted(set(op["section"] for op in ops)):
         body = "\n\n".join(operation(op) for op in ops if op["section"] == group)
         imports = ['"context"', '', '"github.com/sleep-go/coin-go/binance"', '"github.com/sleep-go/coin-go/binance/internal/derivrest"']
+        if "strings." in body:
+            imports.insert(1, '"strings"')
         if "fmt." in body:
             imports.insert(1, '"fmt"')
         if "json." in body:
