@@ -11,8 +11,8 @@ the endpoint inventory using the [catalog inventory instructions](../../docs/bin
 [COIN-M stream catalog](https://developers.binance.com/en/docs/catalog/core-trading-derivatives-trading-coin-m-futures/api/ws-streams/~),
 plus the all-symbol mark price feed described in the
 [COIN-M migration notice](https://developers.binance.com/en/docs/products/derivatives-trading-coin-futures/Important-CM-UM-Integration-Notice).
-Combined URLs multiplex named channels; no automatic reconnect, dynamic
-subscribe/unsubscribe, or local order-book reconstruction is provided. The
+Combined URLs multiplex named channels. A native dynamic session is also
+available; automatic reconnect and local order-book reconstruction are not provided. The
 server may mix COIN-M and USD-M symbols in all-market feeds; inspect
 `SymbolType` where the exchange publishes it.
 
@@ -57,19 +57,24 @@ describes merged all-market feeds. Local fixtures exercise both
 `!markPrice@arr` and `!markPrice@arr@1s` with USD-M (`st=1`) and COIN-M
 (`st=2`) in one array. They check routing and decoding, not live cadence.
 
-The native client selects streams in the URL. It does not send
-`SUBSCRIBE`, `UNSUBSCRIBE`, `LIST_SUBSCRIPTIONS`, `SET_PROPERTY` or
-`GET_PROPERTY`. For market-stream control frames (not the order WS API),
-the [live subscription guide](https://developers.binance.com/en/docs/products/derivatives-trading-coin-futures/websocket-market-streams/Live-Subscribing-Unsubscribing-to-streams)
-specifies an unsigned integer ID, but the [aggregate trade catalog](https://developers.binance.com/en/docs/catalog/core-trading-derivatives-trading-coin-m-futures/api/ws-streams/~)
-requires a string ID for its combined-stream subscription example.
+Use `(coinm.MarketStreams{}).OpenSubscriptions(ctx)` to open a single
+public market-stream connection. You can optionally seed it with initial
+wire names such as `btcusd_perp@markPrice@1s`. Use `Subscribe`,
+`Unsubscribe`, `Subscriptions`, `SetCombined` and `Combined`.
+Read `Events()` continuously; after `Done()` closes, check `Err()`.
+Control replies stay out of the event channel. Combined events keep the
+server’s stream name; raw events have no stream name. If a control times out,
+query the server's subscription list before retrying a change. Observe
+the exchange's stream and message limits.
 
-The separate [official adapter](../official/coinm/client.go) exposes
-`NewStreams`. Its [pinned COIN-M client](https://github.com/binance/binance-connector-go/blob/d8eb5bacbdef8c8e007020577f41cbadf27128d0/clients/derivativestradingcoinfutures/src/websocketstreams/websocket_streams.go)
-calls `Subscribe(streams, id, false)`. In [common/v2 v2.11.0](https://github.com/binance/binance-connector-go/blob/3e60e00fe1568167ad85cc10fd4c254ece910a69/common/common/websocket.go),
-that defaults to a UUID string but permits caller-supplied subscription IDs.
-Unsubscribe generates a UUID string and list takes a string. This documents
-connector behavior, not proof of which IDs Binance accepts for each command.
+The native controls use numeric request IDs, as in the
+[COIN-M live subscription guide](https://developers.binance.com/en/docs/products/derivatives-trading-coin-futures/websocket-market-streams/Live-Subscribing-Unsubscribing-to-streams).
+Run the loopback tests with `go test ./binance/coinm/...`. For an anonymous
+Demo check of subscribe, delivered mark price, unsubscribe and list, run:
+
+```sh
+COIN_GO_COINM_DEMO_MARKET_WS=1 go test -tags integration ./binance_test/coinm -run '^TestCoinMDynamicMarketDemo$' -count=1
+```
 
 The all-market liquidation stream (`!forceOrder@arr`) emits one object per
 frame. The [USD-M catalog](https://developers.binance.com/en/docs/catalog/core-trading-derivatives-trading-usd-s-m-futures/api/ws-streams/market#all-market-liquidation-order-streams)

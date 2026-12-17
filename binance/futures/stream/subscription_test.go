@@ -256,7 +256,7 @@ func TestDynamicSessionOverflowClosesRatherThanDrops(t *testing.T) {
 	}
 	defer s.Close()
 	select {
-	case <-s.done:
+	case <-s.Done():
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
 	}
@@ -343,4 +343,10 @@ func TestDynamicPublicSessionMultipleInitialStreamsAndPong(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
 	}
+}
+
+type subscriptionRequest struct {
+	ID     uint64 `json:"id"`
+	Method string `json:"method"`
+	Params any    `json:"params,omitempty"`
 }
