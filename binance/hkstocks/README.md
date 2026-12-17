@@ -35,3 +35,17 @@ History is one descending-ID page at a time. Pass the previous page's
 are represented as nil when absent or null. Amounts stay decimal strings;
 IDs and cursors are int64. Tests use synthetic credentials on loopback only.
 These methods never mint, redeem, or poll automatically.
+
+## Current open orders
+
+`OpenOrders(ctx, client)` performs a signed
+[USER_DATA GET](https://developers.binance.com/en/docs/catalog/advanced-trading-hk-stocks-trading/api/rest-api/trade#current-open-orders)
+to `/sapi/v1/equity-hk/order/open-orders`. The client supplies credentials
+and signing parameters; the endpoint takes no business parameters. It returns
+a top-level array of the caller's unfinished orders. Prices, quantities, and
+amounts retain their exact decimal strings; limit price and session can be
+absent or null. `FilledNotional` is in HKD and `TotalCost` is in USDC,
+including fees.
+
+Use the snapshot to reconcile active orders after an order-stream interruption.
+It cannot tell you which orders became terminal during that interruption.
