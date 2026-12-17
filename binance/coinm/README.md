@@ -70,3 +70,11 @@ calls `Subscribe(streams, id, false)`. In [common/v2 v2.11.0](https://github.com
 that defaults to a UUID string but permits caller-supplied subscription IDs.
 Unsubscribe generates a UUID string and list takes a string. This documents
 connector behavior, not proof of which IDs Binance accepts for each command.
+
+The all-market liquidation stream (`!forceOrder@arr`) emits one object per
+frame. The [USD-M catalog](https://developers.binance.com/en/docs/catalog/core-trading-derivatives-trading-usd-s-m-futures/api/ws-streams/market#all-market-liquidation-order-streams)
+shows the pair at the event level (`Pair`); the
+[COIN-M catalog](https://developers.binance.com/en/docs/catalog/core-trading-derivatives-trading-coin-m-futures/api/ws-streams/~#all-market-liquidation-order-streams)
+shows it inside the order (`Order.Pair`). Both Futures clients preserve
+the pair at its original location and expose the server-supplied `st` as
+`SymbolType`; they do not infer either field from the contract symbol.

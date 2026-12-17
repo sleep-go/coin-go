@@ -190,6 +190,7 @@ type KlineEvent = derivws.KlineEvent
 type LiquidationEvent struct {
 	Event      string           `json:"e"`
 	EventTime  int64            `json:"E"`
+	Pair       string           `json:"ps"` // Event-level pair, documented for USD-M all-market updates.
 	SymbolType int64            `json:"st"`
 	Order      LiquidationOrder `json:"o"`
 }
