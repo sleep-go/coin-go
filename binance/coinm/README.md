@@ -30,6 +30,14 @@ Each event includes its type, timestamps and original private JSON. Unknown
 event types remain available. The caller keeps the key active and owns
 reconnection; `ErrListenKeyExpired` signals that a fresh key is needed.
 
+For an `ORDER_TRADE_UPDATE` with execution type `AMENDMENT`, call
+`event.OrderAmendment()` to read the exact order ID, order price and quantity
+strings, and optional `ModifyID` without changing `event.Raw`. A missing
+`ModifyID` stays nil and differs from an explicit `"0"`. Binance does not
+enforce uniqueness for this caller-supplied value. Other event types and
+ordinary order updates return no amendment.
+See the [July 21 COIN-M changelog](https://developers.binance.com/en/docs/products/derivatives-trading-coin-futures/change-log#2026-07-21).
+
 Validation: `go test ./binance/coinm/...` runs the 70-operation manifest route
 checks, independent REST wire samples, local public/private stream fixtures and request/response checks for all 12 WS methods.
 The independent REST fixtures check unsigned, API-key-only and signed
