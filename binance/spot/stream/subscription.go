@@ -133,7 +133,20 @@ func subscribe(ctx context.Context, c *binance.Client, req *binance.Request, fil
 
 // Subscriptions lists all active user-data subscriptions on this connection.
 func Subscriptions(ctx context.Context, c *binance.Client) ([]Subscription, error) {
-	return call[[]Subscription](ctx, c, &binance.Request{Path: "session.subscriptions"})
+	rows, err := call[[]struct {
+		ID *int64 `json:"subscriptionId"`
+	}](ctx, c, &binance.Request{Path: "session.subscriptions"})
+	if err != nil {
+		return nil, err
+	}
+	subscriptions := make([]Subscription, len(rows))
+	for i, row := range rows {
+		if row.ID == nil || *row.ID < 0 {
+			return nil, fmt.Errorf("binance: invalid subscription ID in session.subscriptions")
+		}
+		subscriptions[i] = Subscription{ID: *row.ID}
+	}
+	return subscriptions, nil
 }
 
 // Unsubscribe closes exactly one subscription, including subscription zero.

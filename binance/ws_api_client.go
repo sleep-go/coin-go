@@ -33,11 +33,12 @@ type WsApiResponse struct {
 // wsAPIState owns one connection. A failed write or disconnected session is
 // terminal: retrying a submitted request could duplicate a trade.
 type wsAPIState struct {
-	events chan UserDataEvent
-	writer chan struct{}
-	mu     sync.Mutex // protects conn, err and Client.ReqResponseMap
-	conn   *websocket.Conn
-	err    error
+	events   chan UserDataEvent
+	writer   chan struct{}
+	mu       sync.Mutex // protects conn, err, shutdown and Client.ReqResponseMap
+	conn     *websocket.Conn
+	err      error
+	shutdown *ShutdownNotice
 }
 
 // WebSocket API clients dial on first use so the caller receives handshake errors.
@@ -82,6 +83,10 @@ func NewWsApiED25519Client(apiKey, privateKeyPath string, baseURL ...string) *Cl
 }
 
 func (c *Client) closeWSAPI(err error) error {
+	return c.finishWSAPI(err, nil)
+}
+
+func (c *Client) finishWSAPI(err error, shutdown *ShutdownNotice) error {
 	s := c.wsAPI
 	s.mu.Lock()
 	if s.err != nil {
@@ -89,6 +94,7 @@ func (c *Client) closeWSAPI(err error) error {
 		return nil
 	}
 	s.err = err
+	s.shutdown = shutdown
 	close(s.events)
 	for id, ch := range c.ReqResponseMap {
 		delete(c.ReqResponseMap, id)
@@ -138,11 +144,12 @@ func (c *Client) readWSAPI(conn *websocket.Conn) {
 		// Connection notices are not account events and have no subscription ID.
 		if len(response.Id) == 0 && len(response.Event) > 0 {
 			var event struct {
-				Type      string `json:"e"`
-				EventTime int64  `json:"E"`
+				Type         string `json:"e"`
+				EventTime    int64  `json:"E"`
+				ShutdownTime *int64 `json:"T"`
 			}
 			if json.Unmarshal(response.Event, &event) == nil && event.Type == "serverShutdown" {
-				c.closeWSAPI(ErrWSServerShutdown)
+				c.finishWSAPI(ErrWSServerShutdown, &ShutdownNotice{EventTime: event.EventTime, ShutdownTime: event.ShutdownTime})
 				return
 			}
 		}
