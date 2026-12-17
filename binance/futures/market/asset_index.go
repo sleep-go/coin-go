@@ -6,7 +6,7 @@ import (
 
 	"github.com/sleep-go/coin-go/binance"
 	"github.com/sleep-go/coin-go/binance/consts"
-	"github.com/sleep-go/coin-go/pkg/utils"
+	"github.com/sleep-go/coin-go/binance/internal/derivrest"
 )
 
 type AssetIndex interface {
@@ -18,7 +18,8 @@ type assetIndexRequest struct {
 	*binance.Client
 }
 
-// NewAssetIndex 多资产模式资产汇率指数
+// NewAssetIndex retrieves the public futures asset index, including COIN-M
+// settlement assets. It does not send the client's API key.
 func NewAssetIndex(client *binance.Client) AssetIndex {
 	return &assetIndexRequest{
 		Client: client,
@@ -45,24 +46,14 @@ func (t *assetIndexRequest) Call(ctx context.Context, symbol string) (body *asse
 		Path:   consts.FApiMarketAssetIndex,
 	}
 	req.SetParam("symbol", symbol)
-	resp, err := t.Do(ctx, req)
-	if err != nil {
-		t.Debugf("response err:%v", err)
-		return nil, err
-	}
-	return utils.ParseHttpResponse[*assetIndexResponse](resp)
+	return derivrest.Call[*assetIndexResponse](ctx, t.Client, req, derivrest.Public)
 }
 func (t *assetIndexRequest) CallAll(ctx context.Context) (body []*assetIndexResponse, err error) {
 	req := &binance.Request{
 		Method: http.MethodGet,
 		Path:   consts.FApiMarketAssetIndex,
 	}
-	resp, err := t.Do(ctx, req)
-	if err != nil {
-		t.Debugf("response err:%v", err)
-		return nil, err
-	}
-	return utils.ParseHttpResponse[[]*assetIndexResponse](resp)
+	return derivrest.Call[[]*assetIndexResponse](ctx, t.Client, req, derivrest.Public)
 }
 
 // ****************************** Websocket 行情推送 *******************************

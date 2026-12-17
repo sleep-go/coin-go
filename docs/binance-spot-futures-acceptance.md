@@ -73,3 +73,19 @@ Binance's COIN-M WebSocket examples disagree on order quantity wire types. The n
   describes mixed all-market payloads. Do not classify batches by connection host
   alone: use `st` where supplied (`1` for USD-M, `2` for COIN-M). The USD-M
   `AllTickers` fixture also checks the `ps` pair alongside the full contract symbol.
+
+### USD-M / COIN-M shared architecture
+
+The [migration notice, sections A and C](https://developers.binance.com/en/docs/products/derivatives-trading-coin-futures/Important-CM-UM-Integration-Notice)
+documents a shared account position-mode setting and shared exchange-side IP
+and order limits. Separate SDK clients do not give an application independent
+budgets or positions. Reading position mode is distinct from changing it.
+
+REST and WebSocket write acknowledgements may omit fill price and cumulative
+amounts. Treat missing values as unavailable, not as proof of a zero-price fill.
+Read the order or its trades for execution details. A loopback USD-M fixture
+verifies the acknowledgement and subsequent order query separately, including
+large IDs and decimal precision. The public USD-M `/fapi/v1/assetIndex` route
+is unchanged; another fixture verifies a mixed response and a filtered COIN-M
+settlement-asset lookup. Neither fixture contacted Binance or modified position
+mode, and the acknowledgement is not a record of an actual order.
