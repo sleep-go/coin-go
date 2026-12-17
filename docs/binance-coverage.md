@@ -22,3 +22,8 @@ See [the pinned catalog and upstream inventory](binance-sources.md). Treat the f
 1. Match each product separately; one authentication or WebSocket design does not fit all products. Keep root Go compatibility at 1.25.
 2. Commit each tested product or independent capability separately. A product is only fully matched when REST methods, WS requests and streams reconcile against the source inventory. Record obsolete or unverifiable routes explicitly.
 3. Use loopback fixtures by default. Signed fixtures use fake credentials. Running authenticated exchange integration requires an explicitly selected test environment and credentials; financial actions are never inferred from a request to implement an SDK.
+
+To reproduce the Spot REST method/path count, download the linked pinned
+`rest-api.md` and run `python3 -B tools/binance-catalog/spot_rest.py /path/to/rest-api.md`.
+The checker deliberately excludes the retired OCO route and prints any
+legacy routes still exposed by the SDK.
