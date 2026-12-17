@@ -2,6 +2,7 @@ package ticker
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"strings"
@@ -113,8 +114,8 @@ func (hr *hr24Request) SetType(_type enums.TickerType) WsApiHr24 {
 func (hr *hr24Request) Send(ctx context.Context) (*WsApiHr24Response, error) {
 	req := &binance.Request{Path: "ticker.24hr"}
 	if len(hr.symbols) > 0 {
-		result := fmt.Sprintf(`["%s"]`, strings.Join(hr.symbols, `","`))
-		req.SetParam("symbols", result)
+		result, _ := json.Marshal(hr.symbols)
+		req.SetParam("symbols", string(result))
 	}
 	return binance.WsApiHandler[*WsApiHr24Response](ctx, hr.Client, req)
 }

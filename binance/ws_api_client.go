@@ -8,6 +8,9 @@ import (
 	"maps"
 	"net/http"
 	"os"
+	"slices"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -105,15 +108,21 @@ func (c *Client) readWSAPI(conn *websocket.Conn) {
 			return
 		}
 		var response struct {
-			Id string `json:"id"`
+			Id json.RawMessage `json:"id"`
 		}
 		if err := json.Unmarshal(data, &response); err != nil {
 			c.closeWSAPI(err)
 			return
 		}
+		// Unsolicited events and server errors may carry no ID or a
+		// different ID type. This client only issues string IDs.
+		var id string
+		if json.Unmarshal(response.Id, &id) != nil || id == "" {
+			continue
+		}
 		c.wsAPI.mu.Lock()
-		if ch := c.ReqResponseMap[response.Id]; ch != nil {
-			delete(c.ReqResponseMap, response.Id)
+		if ch := c.ReqResponseMap[id]; ch != nil {
+			delete(c.ReqResponseMap, id)
 			ch <- data
 		}
 		c.wsAPI.mu.Unlock()
@@ -159,7 +168,9 @@ func (c *Client) writeWSAPI(ctx context.Context, req *Request, msg *WsReqMsg, ch
 	// Sign only after dialing and waiting for other writers.
 	r := *req
 	r.query = maps.Clone(req.query)
-	r.SetParam("apiKey", c.APIKey)
+	if r.needSign || strings.HasPrefix(r.Path, "userDataStream.") {
+		r.SetParam("apiKey", c.APIKey)
+	}
 	if r.needSign {
 		r.query.Del("signature")
 		r.SetOptionalParam("recvWindow", c.TimeOffset)
@@ -168,17 +179,21 @@ func (c *Client) writeWSAPI(ctx context.Context, req *Request, msg *WsReqMsg, ch
 		if c.SecretKey != "" {
 			key = c.SecretKey
 		}
-		signature := signPayload(r.query.Encode(), key)
+		signature := signPayload(wsSignaturePayload(r.query), key)
 		if signature == "" {
 			return fmt.Errorf("WebSocket signing failed")
 		}
 		r.SetParam("signature", signature)
 	}
-	params := make(map[string]any, len(r.query))
-	for k, v := range r.query {
-		params[k] = v[0]
+	params, err := wsAPIParams(r.query)
+	if err != nil {
+		return err
 	}
 	msg.Params = params
+	frame, err := json.Marshal(msg)
+	if err != nil {
+		return err
+	}
 	c.Debugf("ws: method=%s id=%s", msg.Method, msg.Id)
 	s.mu.Lock()
 	if s.err != nil {
@@ -190,11 +205,77 @@ func (c *Client) writeWSAPI(ctx context.Context, req *Request, msg *WsReqMsg, ch
 	s.mu.Unlock()
 	deadline, _ := ctx.Deadline()
 	conn.SetWriteDeadline(deadline)
-	if err := conn.WriteJSON(msg); err != nil {
+	if err := conn.WriteMessage(websocket.TextMessage, frame); err != nil {
 		c.closeWSAPI(err)
 		return err
 	}
 	return nil
+}
+
+// Binance signs the sorted, literal UTF-8 values, not URL-encoded values.
+func wsSignaturePayload(query map[string][]string) string {
+	keys := make([]string, 0, len(query))
+	for k, v := range query {
+		if len(v) > 0 {
+			keys = append(keys, k)
+		}
+	}
+	slices.Sort(keys)
+	var b strings.Builder
+	for i, k := range keys {
+		if i > 0 {
+			b.WriteByte('&')
+		}
+		b.WriteString(k)
+		b.WriteByte('=')
+		b.WriteString(query[k][0])
+	}
+	return b.String()
+}
+
+// Request stores REST parameters as strings. Convert known Binance WebSocket
+// fields using their wire types; never infer a type for arbitrary strings.
+func wsAPIParams(query map[string][]string) (map[string]any, error) {
+	params := make(map[string]any, len(query))
+	for k, v := range query {
+		if len(v) == 0 {
+			continue
+		}
+		value := v[0]
+		switch k {
+		case "omitZeroBalances", "computeCommissionRates", "returnRateLimits":
+			if value != "true" && value != "false" {
+				return nil, fmt.Errorf("invalid WebSocket boolean parameter %q", k)
+			}
+			params[k] = value == "true"
+		case "timestamp", "recvWindow", "limit", "startTime", "endTime",
+			"fromId", "orderId", "orderListId", "cancelOrderId",
+			"preventedMatchId", "fromPreventedMatchId",
+			"strategyId", "strategyType", "trailingDelta",
+			"aboveStrategyId", "aboveStrategyType", "aboveTrailingDelta",
+			"belowStrategyId", "belowStrategyType", "belowTrailingDelta",
+			"pendingStrategyId", "pendingStrategyType", "pendingTrailingDelta",
+			"pendingAboveStrategyId", "pendingAboveStrategyType", "pendingAboveTrailingDelta",
+			"pendingBelowStrategyId", "pendingBelowStrategyType", "pendingBelowTrailingDelta",
+			"workingStrategyId", "workingStrategyType":
+			if k != "recvWindow" {
+				if _, err := strconv.ParseInt(value, 10, 64); err != nil {
+					return nil, fmt.Errorf("invalid WebSocket integer parameter %q", k)
+				}
+			}
+			// Preserve integer precision and decimal formatting on the wire.
+			params[k] = json.Number(value)
+		case "symbols":
+			var symbols []string
+			if json.Unmarshal([]byte(value), &symbols) != nil || symbols == nil {
+				return nil, fmt.Errorf("invalid WebSocket symbols parameter")
+			}
+			params[k] = symbols
+		default:
+			params[k] = value
+		}
+	}
+	return params, nil
 }
 
 func (c *Client) sendWsApiMsg(ctx context.Context, req *Request) ([]byte, error) {

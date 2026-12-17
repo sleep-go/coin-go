@@ -2,6 +2,7 @@ package ticker
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"strings"
@@ -127,8 +128,8 @@ func (t *tradingDayRequest) SetTimeZone(timeZone string) WsApiTradingDay {
 func (t *tradingDayRequest) Send(ctx context.Context) (*WsApiTradingDayResponse, error) {
 	req := &binance.Request{Path: "ticker.tradingDay"}
 	if len(t.symbols) > 0 {
-		result := fmt.Sprintf(`["%s"]`, strings.Join(t.symbols, `","`))
-		req.SetParam("symbols", result)
+		result, _ := json.Marshal(t.symbols)
+		req.SetParam("symbols", string(result))
 	}
 	req.SetOptionalParam("timeZone", t.timeZone)
 	req.SetOptionalParam("type", t._type.String())

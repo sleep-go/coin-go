@@ -2,6 +2,7 @@ package ticker
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"strings"
@@ -311,8 +312,8 @@ func NewWsApiTicker(c *binance.Client) WsApiTicker {
 func (t *tickerRequest) Send(ctx context.Context) (*WsApiTickerResponse, error) {
 	req := &binance.Request{Path: "ticker"}
 	if len(t.symbols) > 0 {
-		result := fmt.Sprintf(`["%s"]`, strings.Join(t.symbols, `","`))
-		req.SetParam("symbols", result)
+		result, _ := json.Marshal(t.symbols)
+		req.SetParam("symbols", string(result))
 	}
 	req.SetOptionalParam("windowSize", t.windowSize)
 	req.SetOptionalParam("type", t._type)

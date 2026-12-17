@@ -3,6 +3,7 @@ package binance
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
@@ -151,25 +152,42 @@ func TestWSAPIClosePending(t *testing.T) {
 
 func TestWSAPISignature(t *testing.T) {
 	c := testWSAPI(t, func(conn *websocket.Conn) {
-		var msg WsReqMsg
-		if conn.ReadJSON(&msg) == nil {
-			conn.WriteJSON(msg)
+		mt, frame, err := conn.ReadMessage()
+		if err != nil {
+			return
 		}
+		// A valid but unrelated response cannot terminate string-ID requests.
+		_ = conn.WriteMessage(websocket.TextMessage, []byte(`{"id":123,"status":200}`))
+		_ = conn.WriteMessage(mt, frame)
 	})
 	c.APIKey, c.SecretKey = "fake-id", "fake-secret"
+	c.TimeOffset = 5000
 	var logs bytes.Buffer
 	c.Debug = true
 	c.Logger.SetOutput(&logs)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	req := (&Request{Path: "echo"}).SetNeedSign(true).SetParam("signature", "stale")
-	resp, err := WsApiHandler[WsReqMsg](ctx, c, req)
+	req := (&Request{Path: "echo"}).SetNeedSign(true).
+		SetParam("symbol", "１２３４５６").SetParam("quantity", "0.12000000").
+		SetParam("omitZeroBalances", false).SetParam("orderId", int64(9007199254740993)).
+		SetParam("signature", "stale")
+	type wire struct{ Params map[string]json.RawMessage }
+	resp, err := WsApiHandler[wire](ctx, c, req)
 	if err != nil {
 		t.Fatal(err)
 	}
-	params := resp.Params.(map[string]any)
-	want := signPayload("apiKey=fake-id&timestamp="+params["timestamp"].(string), c.SecretKey)
-	if params["signature"] != want || req.query.Get("signature") != "stale" {
+	params := resp.Params
+	for k, want := range map[string]string{"quantity": `"0.12000000"`, "recvWindow": "5000", "orderId": "9007199254740993", "omitZeroBalances": "false"} {
+		if got := string(params[k]); got != want {
+			t.Errorf("%s JSON = %s, want %s", k, got, want)
+		}
+	}
+	var timestamp int64
+	if err := json.Unmarshal(params["timestamp"], &timestamp); err != nil || timestamp == 0 {
+		t.Fatalf("timestamp is not a JSON integer: %s", params["timestamp"])
+	}
+	want := signPayload(fmt.Sprintf("apiKey=fake-id&omitZeroBalances=false&orderId=9007199254740993&quantity=0.12000000&recvWindow=5000&symbol=１２３４５６&timestamp=%d", timestamp), c.SecretKey)
+	if string(params["signature"]) != `"`+want+`"` || req.query.Get("signature") != "stale" {
 		t.Fatal("incorrect or mutated signature")
 	}
 	if strings.Contains(logs.String(), want) || strings.Contains(logs.String(), c.APIKey) {

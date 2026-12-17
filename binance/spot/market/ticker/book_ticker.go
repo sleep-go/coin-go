@@ -2,6 +2,7 @@ package ticker
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"strings"
@@ -119,8 +120,8 @@ func (b *bookTickerRequest) SetSymbols(symbols []string) *bookTickerRequest {
 func (b *bookTickerRequest) Send(ctx context.Context) (*WsApiBookTickerResponse, error) {
 	req := &binance.Request{Path: "ticker.book"}
 	if len(b.symbols) > 0 {
-		result := fmt.Sprintf(`["%s"]`, strings.Join(b.symbols, `","`))
-		req.SetParam("symbols", result)
+		result, _ := json.Marshal(b.symbols)
+		req.SetParam("symbols", string(result))
 	}
 	return binance.WsApiHandler[*WsApiBookTickerResponse](ctx, b.Client, req)
 }

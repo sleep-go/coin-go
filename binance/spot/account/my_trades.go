@@ -144,7 +144,7 @@ func (m *myTradesRequest) Send(ctx context.Context) (*WsApiMyTradesResponse, err
 	req := &binance.Request{Path: "myTrades"}
 	req.SetNeedSign(true)
 	req.SetParam("symbol", m.symbol)
-	req.SetOptionalParam("fromId", m.orderId)
+	req.SetOptionalParam("orderId", m.orderId)
 	req.SetOptionalParam("startTime", m.startTime)
 	req.SetOptionalParam("endTime", m.endTime)
 	req.SetOptionalParam("fromId", m.fromId)
