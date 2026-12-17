@@ -96,3 +96,27 @@ func TestCOINMAllMarkPricesMixedMarkets(t *testing.T) {
 		})
 	}
 }
+
+func TestCOINMAllLiquidationsPreserveBothPairLocations(t *testing.T) {
+	// A merged all-market subscription can receive separate object frames
+	// for USD-M (ps at the event level) and COIN-M (ps in the order).
+	for _, tc := range []struct {
+		name, fixture, eventPair, orderPair, symbol string
+		symbolType                                  int64
+	}{
+		{"USD-M", `{"e":"forceOrder","E":1568014460893,"ps":"BTCUSDT","st":1,"o":{"s":"BTCUSDT","S":"SELL","q":"0.014000000000000001","ap":"9910.0000"}}`, "BTCUSDT", "", "BTCUSDT", 1},
+		{"COIN-M", `{"e":"forceOrder","E":1591154240950,"st":2,"o":{"s":"BTCUSD_200925","ps":"BTCUSD","S":"SELL","q":"0.014000000000000001","ap":"9910.0000"}}`, "", "BTCUSD", "BTCUSD_200925", 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			derivtest.CheckStream(t, "/ws/!forceOrder@arr", tc.fixture,
+				func(ctx context.Context, base string, handle func(LiquidationEvent) error) error {
+					return (MarketStreams{BaseURL: base}).AllLiquidations(ctx, handle)
+				},
+				func(e LiquidationEvent) bool {
+					return e.Event == "forceOrder" && e.Pair == tc.eventPair && e.Order.Pair == tc.orderPair &&
+						e.SymbolType == tc.symbolType && e.Order.Symbol == tc.symbol &&
+						e.Order.Quantity == "0.014000000000000001" && e.Order.AveragePrice == "9910.0000"
+				})
+		})
+	}
+}

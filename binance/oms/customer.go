@@ -1,5 +1,6 @@
 // Package oms provides Binance OMS Toolkit customer and partner operations.
-// These are signed endpoints requiring Binance's OMS access.
+// Attribution and reporting endpoints use signed requests. The separate
+// Fast API status lookup accepts a caller-supplied OAuth access token.
 package oms
 
 import (

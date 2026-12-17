@@ -66,6 +66,7 @@ type Liquidation struct {
 // LiquidationOrder contains the order inside a liquidation event.
 type LiquidationOrder struct {
 	Symbol                   string `json:"s"`
+	Pair                     string `json:"ps"` // Nested pair, documented for COIN-M updates.
 	Side                     string `json:"S"`
 	Type                     string `json:"o"`
 	TimeInForce              string `json:"f"`

@@ -36,3 +36,27 @@ func TestTradeAndCandleStreams(t *testing.T) {
 		}
 	})
 }
+
+func TestUSDMAllLiquidationsPreserveBothPairLocations(t *testing.T) {
+	for _, tc := range []struct {
+		name, fixture, eventPair, orderPair, symbol, averagePrice, quantity string
+		symbolType                                                          int
+	}{
+		{"USD-M", `{"e":"forceOrder","ps":"BTCUSDT","st":1,"o":{"s":"BTCUSDT","q":"0.014000000000000001","ap":"9910.0000"}}`, "BTCUSDT", "", "BTCUSDT", "9910.0000", "0.014000000000000001", 1},
+		{"COIN-M", `{"e":"forceOrder","st":2,"o":{"s":"BTCUSD_200925","ps":"BTCUSD","q":"1","ap":"9496.5000"}}`, "", "BTCUSD", "BTCUSD_200925", "9496.5000", "1", 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			assertStream(t, "/market/ws/!forceOrder@arr", tc.fixture,
+				func(ctx context.Context, c stream.Client, handle func(stream.Liquidation) error) error {
+					return c.AllLiquidations(ctx, handle)
+				},
+				func(e stream.Liquidation) {
+					if e.Event != "forceOrder" || e.Pair != tc.eventPair || e.Order.Pair != tc.orderPair ||
+						e.SymbolType != tc.symbolType || e.Order.Symbol != tc.symbol ||
+						e.Order.AveragePrice != tc.averagePrice || e.Order.OriginalQuantity != tc.quantity {
+						t.Errorf("liquidation fields lost: %+v", e)
+					}
+				})
+		})
+	}
+}
