@@ -62,6 +62,7 @@ func (k *klinesRequest) SetLimit(limit enums.LimitType) *klinesRequest {
 // ]
 type KlinesResponse [12]any
 
+// NewKlines prepares a Spot candle request. Pass limit 0 to use Binance's default.
 func NewKlines(client *binance.Client, symbol string, limit enums.LimitType) Klines {
 	return &klinesRequest{Client: client, symbol: symbol, limit: limit}
 }
@@ -102,7 +103,7 @@ func (k *klinesRequest) Call(ctx context.Context) (body []*KlinesResponse, err e
 		Path:   consts.ApiMarketKLines,
 	}
 	req.SetParam("symbol", k.symbol)
-	req.SetParam("limit", k.limit)
+	req.SetOptionalParam("limit", k.limit)
 	req.SetOptionalParam("interval", k.interval)
 	req.SetOptionalParam("startTime", k.startTime)
 	req.SetOptionalParam("endTime", k.endTime)
@@ -120,7 +121,7 @@ func (k *klinesRequest) CallUI(ctx context.Context) (body []*KlinesResponse, err
 		Path:   consts.ApiMarketUIKLines,
 	}
 	req.SetParam("symbol", k.symbol)
-	req.SetParam("limit", k.limit)
+	req.SetOptionalParam("limit", k.limit)
 	req.SetOptionalParam("interval", k.interval)
 	req.SetOptionalParam("startTime", k.startTime)
 	req.SetOptionalParam("endTime", k.endTime)

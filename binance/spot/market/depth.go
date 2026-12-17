@@ -16,10 +16,6 @@ type Depth interface {
 	Call(ctx context.Context) (body *depthResponse, err error)
 }
 
-// 名称	类型	是否必须	描述
-// symbol	STRING	YES
-// limit	INT	NO	默认 100; 最大 5000. 可选值:[5, 10, 20, 50, 100, 500, 1000, 5000]
-// 如果 limit > 5000, 最多返回5000条数据.
 type depthRequest struct {
 	*binance.Client
 	symbol string
@@ -32,7 +28,7 @@ type depthResponse struct {
 	Asks         [][]string `json:"asks"`
 }
 
-// NewDepth 深度信息
+// NewDepth requests the Spot order book. Pass limit 0 to use Binance's default.
 func NewDepth(c *binance.Client, symbol string, limit enums.LimitType) Depth {
 	return &depthRequest{
 		Client: c,
@@ -41,17 +37,14 @@ func NewDepth(c *binance.Client, symbol string, limit enums.LimitType) Depth {
 	}
 }
 
-// Call 深度信息
-// 默认 100; 最大 5000. 可选值:[5, 10, 20, 50, 100, 500, 1000, 5000]
-// 如果 limit > 5000, 最多返回5000条数据.
-// 注意: limit=0 返回全部orderbook，但数据量会非常非常非常非常大！
+// Call fetches the current Spot order book.
 func (d *depthRequest) Call(ctx context.Context) (body *depthResponse, err error) {
 	req := &binance.Request{
 		Method: http.MethodGet,
 		Path:   consts.ApiMarketDepth,
 	}
 	req.SetParam("symbol", d.symbol)
-	req.SetParam("limit", d.limit)
+	req.SetOptionalParam("limit", d.limit)
 	resp, err := d.Do(ctx, req)
 	if err != nil {
 		d.Debugf("response err:%v", err)
