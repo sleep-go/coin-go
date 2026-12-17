@@ -29,10 +29,7 @@ func (m MarketStreams) baseURL() string {
 }
 
 // CombinedMarketEvent preserves the source stream name and event JSON.
-type CombinedMarketEvent struct {
-	Stream string          `json:"stream"`
-	Data   json.RawMessage `json:"data"`
-}
+type CombinedMarketEvent = derivws.CombinedEvent
 
 // Combined receives all named streams through one connection. Names must use
 // Binance wire casing (lowercase symbols, case-sensitive channel names).

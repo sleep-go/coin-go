@@ -3,10 +3,11 @@ package stream
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"fmt"
 	"net/url"
 	"strings"
+
+	"github.com/sleep-go/coin-go/binance/internal/derivws"
 )
 
 // Route selects a Binance market stream route. Mixing routes on one socket is unsupported.
@@ -20,10 +21,7 @@ const (
 )
 
 // CombinedEvent contains the Binance stream name and its unmodified payload.
-type CombinedEvent struct {
-	Stream string          `json:"stream"`
-	Data   json.RawMessage `json:"data"`
-}
+type CombinedEvent = derivws.CombinedEvent
 
 func validStreamName(name string) bool {
 	return name != "" && !strings.ContainsFunc(name, func(r rune) bool {
