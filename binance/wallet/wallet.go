@@ -5,6 +5,7 @@ package wallet
 import (
 	"context"
 	"net/http"
+	"net/url"
 	"strings"
 
 	"github.com/sleep-go/coin-go/binance"
@@ -15,6 +16,11 @@ func signed[T any](ctx context.Context, c *binance.Client, req *binance.Request)
 	var zero T
 	resp, err := c.Do(ctx, req.SetNeedSign(true))
 	if err != nil {
+		// net/http transport errors include the full signed request URL.
+		// Drop that URL rather than exposing signatures and account parameters.
+		if transportErr, ok := err.(*url.Error); ok {
+			return zero, &url.Error{Op: transportErr.Op, URL: req.Path, Err: transportErr.Err}
+		}
 		return zero, err
 	}
 	return utils.ParseHttpResponse[T](resp)
