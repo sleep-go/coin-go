@@ -13,7 +13,6 @@ import (
 	"net/url"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -41,14 +40,21 @@ type ServerShutdown struct {
 	T int64 `json:"T"`
 }
 
-// Conn owns a fixed subscription. Use Dial, and call Close when finished.
+// Conn owns a Spot SBE connection. Use Dial, and call Close when finished.
 type Conn struct {
-	ws      *websocket.Conn
-	ctx     context.Context
-	streams map[string]bool
-	stop    func() bool
-	closed  atomic.Bool
-	readMu  sync.Mutex
+	ws       *websocket.Conn
+	ctx      context.Context
+	stop     func() bool
+	done     chan struct{}
+	events   chan Event
+	writer   chan struct{}
+	mu       sync.Mutex
+	terminal error
+	streams  map[string]bool
+	touched  map[string]string
+	reserved int
+	nextID   int64
+	pending  map[int64]*command
 }
 
 // Dial opens a verified TLS connection to the Spot SBE endpoint. Supply only
@@ -61,9 +67,23 @@ func Dial(ctx context.Context, apiKey string, streams ...string) (*Conn, error) 
 }
 
 func streamPath(streams []string) (string, error) {
+	names, err := normalizeStreams(streams)
+	if err != nil {
+		return "", err
+	}
+	for i := range names {
+		names[i] = url.PathEscape(names[i])
+	}
+	if len(names) == 1 {
+		return "/ws/" + names[0], nil
+	}
+	return "/stream?streams=" + strings.Join(names, "/"), nil
+}
+
+func normalizeStreams(streams []string) ([]string, error) {
 	invalid := errors.New("spot sbe: invalid or duplicate stream")
 	if len(streams) == 0 || len(streams) > 1024 {
-		return "", invalid
+		return nil, invalid
 	}
 	seen := make(map[string]bool, len(streams))
 	names := make([]string, 0, len(streams))
@@ -72,27 +92,24 @@ func streamPath(streams []string) (string, error) {
 		switch kind {
 		case "trade", "bestBidAsk", "depth", "depth20":
 		default:
-			return "", invalid
+			return nil, invalid
 		}
 		if len(symbol) == 0 || len(symbol) > 254 {
-			return "", invalid
+			return nil, invalid
 		}
 		for _, r := range symbol {
 			if !unicode.IsLetter(r) && !unicode.IsDigit(r) {
-				return "", invalid
+				return nil, invalid
 			}
 		}
-		name := url.PathEscape(strings.ToLower(symbol)) + "@" + kind
+		name := strings.ToLower(symbol) + "@" + kind
 		if seen[name] {
-			return "", invalid
+			return nil, invalid
 		}
 		seen[name] = true
 		names = append(names, name)
 	}
-	if len(names) == 1 {
-		return "/ws/" + names[0], nil
-	}
-	return "/stream?streams=" + strings.Join(names, "/"), nil
+	return names, nil
 }
 
 func dial(ctx context.Context, origin string, cfg *tls.Config, key string, streams ...string) (*Conn, error) {
@@ -103,7 +120,7 @@ func dial(ctx context.Context, origin string, cfg *tls.Config, key string, strea
 	if key == "" || strings.IndexFunc(key, func(r rune) bool { return r < '!' || r > '~' }) >= 0 {
 		return nil, errors.New("spot sbe: invalid API key")
 	}
-	c := &Conn{ctx: ctx, streams: make(map[string]bool, len(streams))}
+	c := &Conn{ctx: ctx, streams: make(map[string]bool, len(streams)), touched: make(map[string]string), pending: make(map[int64]*command), done: make(chan struct{}), events: make(chan Event, 16), writer: make(chan struct{}, 1)}
 	for _, stream := range streams {
 		symbol, kind, _ := strings.Cut(stream, "@")
 		c.streams[strings.ToLower(symbol)+"@"+kind] = true
@@ -143,48 +160,93 @@ func dial(ctx context.Context, origin string, cfg *tls.Config, key string, strea
 		c.Close()
 		return nil, ctx.Err()
 	}
+	go c.readLoop()
 	return c, nil
 }
 
-// Close interrupts Read. Concurrent and repeated calls are safe.
+// Close releases waiting calls and closes the socket.
 func (c *Conn) Close() error {
-	if c.closed.Swap(true) {
-		return nil
-	}
-	c.stop()
-	if c.ws.Close() != nil && c.ctx.Err() == nil {
-		return errors.New("spot sbe: close failed")
-	}
+	c.finish(net.ErrClosed)
 	return nil
 }
 
-// Read serializes readers. Keep reading to service ping frames. Each message
-// is limited to 4 MiB and must hold exactly one SBE payload or JSON object.
-// Any error is terminal and closes the connection.
-func (c *Conn) Read() (Event, error) {
-	c.readMu.Lock()
-	defer c.readMu.Unlock()
+func (c *Conn) finish(err error) {
+	c.mu.Lock()
+	if c.terminal != nil {
+		c.mu.Unlock()
+		return
+	}
 	if c.ctx.Err() != nil {
-		return Event{}, c.ctx.Err()
+		err = c.ctx.Err()
 	}
-	if c.closed.Load() {
-		return Event{}, net.ErrClosed
+	c.terminal = err
+	c.pending = nil
+	close(c.done)
+	c.mu.Unlock()
+	c.stop()
+	c.ws.Close()
+}
+
+func (c *Conn) reason() error {
+	if err := c.ctx.Err(); err != nil {
+		return err
 	}
-	typ, p, err := c.ws.ReadMessage()
-	if err != nil {
-		err = errors.New("spot sbe: read failed")
-	} else {
-		var e Event
-		e, err = c.decode(typ, p)
-		if err == nil && c.ctx.Err() == nil {
-			return e, nil
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.terminal
+}
+
+// Read receives the next event. Read promptly: the queue is bounded at 16
+// messages and overflow closes the connection. One private reader services
+// pings and command replies independently of calls to Read.
+func (c *Conn) Read() (Event, error) {
+	if err := c.ctx.Err(); err != nil {
+		return Event{}, err
+	}
+	e, ok := <-c.events
+	if err := c.ctx.Err(); err != nil {
+		return Event{}, err
+	}
+	if !ok {
+		return Event{}, c.reason()
+	}
+	return e, nil
+}
+
+func (c *Conn) readLoop() {
+	defer close(c.events)
+	for {
+		typ, p, err := c.ws.ReadMessage()
+		if err != nil {
+			c.finish(errors.New("spot sbe: read failed"))
+			return
+		}
+		if typ == websocket.TextMessage {
+			handled, err := c.handleReply(p)
+			if err != nil {
+				c.finish(err)
+				return
+			}
+			if handled {
+				continue
+			}
+		}
+		e, err := c.decode(typ, p)
+		if err != nil {
+			c.finish(err)
+			return
+		}
+		select {
+		case c.events <- e:
+		default:
+			c.finish(ErrEventOverflow)
+			return
+		}
+		if e.Shutdown != nil {
+			c.finish(ErrServerShutdown)
+			return
 		}
 	}
-	c.Close()
-	if c.ctx.Err() != nil {
-		return Event{}, c.ctx.Err()
-	}
-	return Event{}, err
 }
 
 func (c *Conn) decode(typ int, p []byte) (Event, error) {
@@ -242,7 +304,10 @@ func (c *Conn) decode(typ int, p []byte) (Event, error) {
 	default:
 		return Event{}, ErrUnsupported
 	}
-	if !c.streams[stream] {
+	c.mu.Lock()
+	allowed := c.streams[stream] || c.touched[stream] == subscribe
+	c.mu.Unlock()
+	if !allowed {
 		return Event{}, errors.New("spot sbe: unexpected stream")
 	}
 	return e, nil

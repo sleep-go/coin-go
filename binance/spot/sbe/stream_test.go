@@ -101,7 +101,7 @@ func TestStream(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if _, err := c.Read(); !errors.Is(err, context.Canceled) {
+			if _, err := c.Read(); !errors.Is(err, context.Canceled) && !errors.Is(err, ErrServerShutdown) {
 				t.Error(err)
 			}
 		}()
