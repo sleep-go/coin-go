@@ -45,7 +45,7 @@ type myTradesRequest struct {
 type myTradesResponse struct {
 	Symbol          string `json:"symbol"`
 	Id              int    `json:"id"`
-	OrderId         int    `json:"fromId"`
+	OrderId         int    `json:"orderId"`
 	Price           string `json:"price"`
 	Qty             string `json:"qty"`
 	Commission      string `json:"commission"`
@@ -95,7 +95,7 @@ func (m *myTradesRequest) Call(ctx context.Context) (body []*myTradesResponse, e
 	}
 	req.SetNeedSign(true)
 	req.SetParam("symbol", m.symbol)
-	req.SetOptionalParam("fromId", m.orderId)
+	req.SetOptionalParam("orderId", m.orderId)
 	req.SetOptionalParam("startTime", m.startTime)
 	req.SetOptionalParam("endTime", m.endTime)
 	req.SetOptionalParam("fromId", m.fromId)
