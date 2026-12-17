@@ -189,7 +189,7 @@ func (c *Client) writeWSAPI(ctx context.Context, req *Request, msg *WsReqMsg, ch
 	// Sign only after dialing and waiting for other writers.
 	r := *req
 	r.query = maps.Clone(req.query)
-	if r.needSign || strings.HasPrefix(r.Path, "userDataStream.") {
+	if r.needSign || r.Path == "userDataStream.start" || r.Path == "userDataStream.ping" || r.Path == "userDataStream.stop" {
 		r.SetParam("apiKey", c.APIKey)
 	}
 	if r.needSign {
@@ -269,7 +269,7 @@ func wsAPIParams(query map[string][]string) (map[string]any, error) {
 				return nil, fmt.Errorf("invalid WebSocket boolean parameter %q", k)
 			}
 			params[k] = value == "true"
-		case "timestamp", "recvWindow", "limit", "startTime", "endTime",
+		case "timestamp", "recvWindow", "subscriptionId", "limit", "startTime", "endTime",
 			"fromId", "orderId", "orderListId", "cancelOrderId",
 			"preventedMatchId", "fromPreventedMatchId",
 			"strategyId", "strategyType", "trailingDelta",
@@ -286,6 +286,11 @@ func wsAPIParams(query map[string][]string) (map[string]any, error) {
 			}
 			// Preserve integer precision and decimal formatting on the wire.
 			params[k] = json.Number(value)
+		case "filter":
+			if !json.Valid([]byte(value)) || !strings.HasPrefix(value, "{") {
+				return nil, fmt.Errorf("invalid WebSocket subscription filter")
+			}
+			params[k] = json.RawMessage(value)
 		case "symbols":
 			var symbols []string
 			if json.Unmarshal([]byte(value), &symbols) != nil || symbols == nil {
