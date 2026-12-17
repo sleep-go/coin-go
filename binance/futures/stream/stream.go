@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/url"
 	"strings"
 
@@ -116,10 +117,13 @@ func symbolStream[T any](ctx context.Context, c Client, route, symbol, kind stri
 	return receive(ctx, c, route, strings.ToLower(symbol)+"@"+kind, handle)
 }
 
-// receive runs the handler synchronously so event order is preserved. Callers
-// should return promptly so incoming server pings can be answered. It returns
-// on disconnect and leaves resubscription to the caller.
 func receive[T any](ctx context.Context, c Client, route, name string, handle func(T) error) error {
+	return receivePath(ctx, c, "/"+route+"/ws/"+name, nil, false, handle)
+}
+
+// receivePath runs the handler synchronously so event order is preserved.
+// The caller owns resubscription; this never retries a disconnected stream.
+func receivePath[T any](ctx context.Context, c Client, path string, query url.Values, private bool, handle func(T) error) error {
 	if handle == nil {
 		return fmt.Errorf("binance futures: nil stream handler")
 	}
@@ -131,7 +135,14 @@ func receive[T any](ctx context.Context, c Client, route, name string, handle fu
 	if err != nil || u.Host == "" || (u.Scheme != "ws" && u.Scheme != "wss") || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
 		return fmt.Errorf("binance futures: invalid WebSocket base URL")
 	}
-	u.Path = strings.TrimRight(u.Path, "/") + "/" + route + "/ws/" + name
+	if private && u.Scheme != "wss" {
+		host := u.Hostname()
+		if !strings.EqualFold(host, "localhost") && !net.ParseIP(host).IsLoopback() {
+			return fmt.Errorf("binance futures: private WebSocket requires wss outside loopback")
+		}
+	}
+	u.Path = strings.TrimRight(u.Path, "/") + path
+	u.RawQuery = query.Encode()
 	d := c.Dialer
 	if d == nil {
 		d = websocket.DefaultDialer
@@ -140,6 +151,12 @@ func receive[T any](ctx context.Context, c Client, route, name string, handle fu
 	if err != nil {
 		if resp != nil && resp.Body != nil {
 			resp.Body.Close()
+		}
+		if ce := ctx.Err(); ce != nil {
+			return ce
+		}
+		if private {
+			return fmt.Errorf("binance futures: private WebSocket handshake failed")
 		}
 		return err
 	}

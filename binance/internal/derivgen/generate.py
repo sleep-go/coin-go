@@ -51,6 +51,93 @@ def params_type(schema, name, structs):
     return name
 
 
+def array_type(typ):
+    return isinstance(typ, list) or typ.startswith("[]")
+
+
+def array_checks(op):
+    schema = op["params"]
+    arrays = {key for key, typ in schema.items() if array_type(typ)}
+    max_items = op.get("arrayMaxItems", {})
+    required_one_of = op.get("requireOneOfArrays", [])
+    if not (set(max_items) | set(required_one_of)) <= arrays:
+        raise ValueError(f'{op["name"]}: constraints must name array parameters')
+    if any(type(maximum) is not int or maximum < 1 for maximum in max_items.values()):
+        raise ValueError(f'{op["name"]}: array maxima must be positive integers')
+
+    checks = []
+    if required_one_of:
+        empty = " && ".join(f'len(p.{field(key)}) == 0' for key in required_one_of)
+        names = " or ".join(required_one_of)
+        checks.append(f'if {empty} {{return out, fmt.Errorf("{op["name"]}: at least one of {names} must be non-empty")}}')
+    for key, typ in schema.items():
+        if not array_type(typ):
+            continue
+        required = isinstance(typ, list) or typ.endswith("!")
+        length = f'len(p.{field(key)})'
+        if required:
+            checks.append(f'if {length} == 0 {{return out, fmt.Errorf("{op["name"]}: {key} must not be empty")}}')
+        if key in max_items:
+            maximum = max_items[key]
+            checks.append(f'if {length} > {maximum} {{return out, fmt.Errorf("{op["name"]}: {key} contains %d items; maximum is {maximum}", {length})}}')
+    return checks
+
+
+def nonblank_checks(op):
+    schema = op["params"]
+    checks = []
+    nested = {}
+
+    def field_check(key, typ, ref, label, extra=""):
+        if typ not in ("string!", "decimal!"):
+            raise ValueError(f'{op["name"]}: nonBlankParams must name required text or decimal fields')
+        return f'if strings.TrimSpace({ref}.{field(key)}) == "" {{ return out, fmt.Errorf("{op["name"]}: {label} is required"{extra}) }}'
+
+    for key in op.get("nonBlankParams", []):
+        parent, sep, child = key.partition(".")
+        if not sep:
+            checks.append(field_check(key, schema.get(key), "p", key))
+        else:
+            items = schema.get(parent)
+            if not isinstance(items, list):
+                raise ValueError(f'{op["name"]}: {parent} is not an array of objects')
+            nested.setdefault(parent, []).append(field_check(child, items[0].get(child), "item", f'{parent}[%d].{child}', ", i"))
+    for parent, item_checks in nested.items():
+        checks.append(f'for i, item := range p.{field(parent)} {{')
+        checks.extend(item_checks)
+        checks.append("}")
+    return checks
+
+
+def one_of_fields_checks(op):
+    checks = []
+    for parent, keys in op.get("requireOneOfFields", {}).items():
+        schema, ref, label, extra = op["params"], "p", "", ""
+        if parent:
+            items = schema.get(parent)
+            if not isinstance(items, list):
+                raise ValueError(f'{op["name"]}: {parent} is not an array of objects')
+            schema, ref, label, extra = items[0], "item", f'{parent}[%d]: ', ", i"
+            checks.append(f'for i, item := range p.{field(parent)} {{')
+        if len(keys) < 2:
+            raise ValueError(f'{op["name"]}: requireOneOfFields needs at least two alternatives')
+        empty = []
+        for key in keys:
+            value = f'{ref}.{field(key)}'
+            typ = schema.get(key)
+            if typ in ("string", "decimal"):
+                empty.append(f'strings.TrimSpace({value}) == ""')
+            elif typ in ("int64", "bool"):
+                empty.append(f'{value} == nil')
+            else:
+                raise ValueError(f'{op["name"]}: {key} is not an optional scalar field')
+        condition, names = " && ".join(empty), " or ".join(keys)
+        checks.append(f'if {condition} {{return out, fmt.Errorf("{op["name"]}: {label}{names} is required"{extra})}}')
+        if parent:
+            checks.append("}")
+    return checks
+
+
 def operation(op):
     name, path, verb = op["name"], op["path"], op["method"]
     if verb not in ("GET", "POST", "PUT", "DELETE"):
@@ -59,13 +146,14 @@ def operation(op):
     structs = []
     result = result_type(op["result"], name + "Result", structs)
     signature = "ctx context.Context"
-    body = [f'req := &binance.Request{{Method: "{verb}", Path: "{path}"}}']
+    body = array_checks(op) + nonblank_checks(op) + one_of_fields_checks(op)
+    body.append(f'req := &binance.Request{{Method: "{verb}", Path: "{path}"}}')
     if op["params"]:
         params = params_type(op["params"], name + "Params", structs)
         signature += ", p " + params
         for key, typ in op["params"].items():
             value = "p." + field(key)
-            if isinstance(typ, list) or typ.startswith("[]"):
+            if array_type(typ):
                 body.append(f'if len({value}) > 0 {{')
                 body.append(f'b,err := json.Marshal({value}); if err!=nil {{return out, err}}')
                 body.append(f'req.SetParam("{key}", string(b))')
@@ -93,6 +181,10 @@ def generate(package):
     for group in sorted(set(op["section"] for op in ops)):
         body = "\n\n".join(operation(op) for op in ops if op["section"] == group)
         imports = ['"context"', '', '"github.com/sleep-go/coin-go/binance"', '"github.com/sleep-go/coin-go/binance/internal/derivrest"']
+        if "strings." in body:
+            imports.insert(1, '"strings"')
+        if "fmt." in body:
+            imports.insert(1, '"fmt"')
         if "json." in body:
             imports.insert(1, '"encoding/json"')
         source = "// Code generated by binance/internal/derivgen; DO NOT EDIT.\n\npackage " + package

@@ -5,6 +5,8 @@ package coinm
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"strings"
 
 	"github.com/sleep-go/coin-go/binance"
 	"github.com/sleep-go/coin-go/binance/internal/derivrest"
@@ -413,8 +415,8 @@ type ModifyBatchOrdersParamsItem struct {
 	Side              string `json:"side"`
 	OrderID           *int64 `json:"orderId,omitempty"`
 	OrigClientOrderID string `json:"origClientOrderId,omitempty"`
-	Quantity          string `json:"quantity,omitempty"`
-	Price             string `json:"price,omitempty"`
+	Quantity          string `json:"quantity"`
+	Price             string `json:"price"`
 	ModifyID          *int64 `json:"modifyId,omitempty"`
 }
 
@@ -425,6 +427,25 @@ type ModifyBatchOrdersParams struct {
 // ModifyBatchOrders sends PUT /dapi/v1/batchOrders (signed).
 // This operation changes server state. It is never retried automatically by this package.
 func (c *Client) ModifyBatchOrders(ctx context.Context, p ModifyBatchOrdersParams) (out []ModifyBatchOrdersResult, err error) {
+	if len(p.BatchOrders) == 0 {
+		return out, fmt.Errorf("ModifyBatchOrders: batchOrders must not be empty")
+	}
+	if len(p.BatchOrders) > 5 {
+		return out, fmt.Errorf("ModifyBatchOrders: batchOrders contains %d items; maximum is 5", len(p.BatchOrders))
+	}
+	for i, item := range p.BatchOrders {
+		if strings.TrimSpace(item.Price) == "" {
+			return out, fmt.Errorf("ModifyBatchOrders: batchOrders[%d].price is required", i)
+		}
+		if strings.TrimSpace(item.Quantity) == "" {
+			return out, fmt.Errorf("ModifyBatchOrders: batchOrders[%d].quantity is required", i)
+		}
+	}
+	for i, item := range p.BatchOrders {
+		if item.OrderID == nil && strings.TrimSpace(item.OrigClientOrderID) == "" {
+			return out, fmt.Errorf("ModifyBatchOrders: batchOrders[%d]: orderId or origClientOrderId is required", i)
+		}
+	}
 	req := &binance.Request{Method: "PUT", Path: "/dapi/v1/batchOrders"}
 	if len(p.BatchOrders) > 0 {
 		b, err := json.Marshal(p.BatchOrders)
@@ -492,6 +513,12 @@ type PlaceBatchOrdersParams struct {
 // PlaceBatchOrders sends POST /dapi/v1/batchOrders (signed).
 // This operation changes server state. It is never retried automatically by this package.
 func (c *Client) PlaceBatchOrders(ctx context.Context, p PlaceBatchOrdersParams) (out []PlaceBatchOrdersResult, err error) {
+	if len(p.BatchOrders) == 0 {
+		return out, fmt.Errorf("PlaceBatchOrders: batchOrders must not be empty")
+	}
+	if len(p.BatchOrders) > 5 {
+		return out, fmt.Errorf("PlaceBatchOrders: batchOrders contains %d items; maximum is 5", len(p.BatchOrders))
+	}
 	req := &binance.Request{Method: "POST", Path: "/dapi/v1/batchOrders"}
 	if len(p.BatchOrders) > 0 {
 		b, err := json.Marshal(p.BatchOrders)
@@ -541,6 +568,15 @@ type CancelBatchOrdersParams struct {
 // CancelBatchOrders sends DELETE /dapi/v1/batchOrders (signed).
 // This operation changes server state. It is never retried automatically by this package.
 func (c *Client) CancelBatchOrders(ctx context.Context, p CancelBatchOrdersParams) (out []CancelBatchOrdersResult, err error) {
+	if len(p.OrderIDList) == 0 && len(p.OrigClientOrderIDList) == 0 {
+		return out, fmt.Errorf("CancelBatchOrders: at least one of orderIdList or origClientOrderIdList must be non-empty")
+	}
+	if len(p.OrderIDList) > 10 {
+		return out, fmt.Errorf("CancelBatchOrders: orderIdList contains %d items; maximum is 10", len(p.OrderIDList))
+	}
+	if len(p.OrigClientOrderIDList) > 10 {
+		return out, fmt.Errorf("CancelBatchOrders: origClientOrderIdList contains %d items; maximum is 10", len(p.OrigClientOrderIDList))
+	}
 	req := &binance.Request{Method: "DELETE", Path: "/dapi/v1/batchOrders"}
 	req.SetParam("symbol", p.Symbol)
 	if len(p.OrderIDList) > 0 {
@@ -639,8 +675,8 @@ type ModifyOrderParams struct {
 	Side              string `json:"side"`
 	OrderID           *int64 `json:"orderId,omitempty"`
 	OrigClientOrderID string `json:"origClientOrderId,omitempty"`
-	Quantity          string `json:"quantity,omitempty"`
-	Price             string `json:"price,omitempty"`
+	Quantity          string `json:"quantity"`
+	Price             string `json:"price"`
 	PriceMatch        string `json:"priceMatch,omitempty"`
 	ModifyID          *int64 `json:"modifyId,omitempty"`
 }
@@ -648,6 +684,15 @@ type ModifyOrderParams struct {
 // ModifyOrder sends PUT /dapi/v1/order (signed).
 // This operation changes server state. It is never retried automatically by this package.
 func (c *Client) ModifyOrder(ctx context.Context, p ModifyOrderParams) (out ModifyOrderResult, err error) {
+	if strings.TrimSpace(p.Price) == "" {
+		return out, fmt.Errorf("ModifyOrder: price is required")
+	}
+	if strings.TrimSpace(p.Quantity) == "" {
+		return out, fmt.Errorf("ModifyOrder: quantity is required")
+	}
+	if p.OrderID == nil && strings.TrimSpace(p.OrigClientOrderID) == "" {
+		return out, fmt.Errorf("ModifyOrder: orderId or origClientOrderId is required")
+	}
 	req := &binance.Request{Method: "PUT", Path: "/dapi/v1/order"}
 	req.SetParam("symbol", p.Symbol)
 	req.SetParam("side", p.Side)
@@ -657,12 +702,8 @@ func (c *Client) ModifyOrder(ctx context.Context, p ModifyOrderParams) (out Modi
 	if p.OrigClientOrderID != "" {
 		req.SetParam("origClientOrderId", p.OrigClientOrderID)
 	}
-	if p.Quantity != "" {
-		req.SetParam("quantity", p.Quantity)
-	}
-	if p.Price != "" {
-		req.SetParam("price", p.Price)
-	}
+	req.SetParam("quantity", p.Quantity)
+	req.SetParam("price", p.Price)
 	if p.PriceMatch != "" {
 		req.SetParam("priceMatch", p.PriceMatch)
 	}
