@@ -26,7 +26,7 @@ func TestCOINMPrivateStreamDelivery(t *testing.T) {
 	}{
 		{coinm.UserEventMarginCall, `"p":[{"s":"BTCUSD_PERP","iw":"0.000003"}]`},
 		{coinm.UserEventAccountUpdate, `"T":1797462200122,"i":"mock-alias","a":{"B":[{"a":"BTC","wb":"0.0010000000000000001"}]}`},
-		{coinm.UserEventOrderTradeUpdate, `"T":1797462200123,"i":"mock-alias","o":{"s":"BTCUSD_PERP","i":9007199254740993}`},
+		{coinm.UserEventOrderTradeUpdate, `"T":1797462200123,"i":"mock-alias","o":{"s":"BTCUSD_PERP","i":9007199254740993,"x":"AMENDMENT","M":"0","m":true}`},
 		{coinm.UserEventAccountConfigUpdate, `"T":1797462200124,"ac":{"s":"BTCUSD_PERP","l":10}`},
 		{coinm.UserEventAlgoUpdate, `"T":1797462200125,"o":{"aid":9007199254740993}`},
 		{coinm.UserEventConditionalOrderTriggerReject, `"T":1797462200126,"or":{"s":"BTCUSD_PERP"}`},
@@ -80,6 +80,10 @@ func TestCOINMPrivateStreamDelivery(t *testing.T) {
 			}
 			if err := json.Unmarshal(event.Raw, &msg); err != nil || msg.Order.ID != 9007199254740993 || event.TransactionTime != 1797462200123 {
 				t.Errorf("order frame lost precision: %v", err)
+			}
+			amendment, err := event.OrderAmendment()
+			if err != nil || amendment == nil || amendment.OrderID != 9007199254740993 || amendment.ModifyID == nil || *amendment.ModifyID != "0" {
+				t.Errorf("could not read delivered amendment: %v", err)
 			}
 		}
 		return nil
