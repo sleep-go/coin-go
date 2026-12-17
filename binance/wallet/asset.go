@@ -57,7 +57,13 @@ type DustConvertOptions struct {
 	Asset, AccountType, ClientID, TargetAsset, ThirdPartyClientID, DustQuotaAssetToTargetAssetPrice string
 }
 
-// ConvertDust submits a dust conversion; GetDustQuote previews eligible balances.
+// ConvertDust submits a dust conversion via the legacy configurable-target route.
+//
+// Deprecated: Binance's 2026-10-26 Margin changelog announces removal of
+// this route effective 2026-10-30. Use ConvertDustToBNB when BNB is the
+// intended target. That route does not support custom targets or client IDs;
+// this wrapper does not switch automatically.
+// https://developers.binance.com/en/docs/products/margin-trading/change-log
 func ConvertDust(ctx context.Context, c *binance.Client, o DustConvertOptions) (*DustTransferResult, error) {
 	if strings.TrimSpace(o.Asset) == "" {
 		return nil, fmt.Errorf("binance wallet: asset is required")

@@ -4,6 +4,7 @@ package wallet
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/url"
 	"strings"
@@ -89,11 +90,39 @@ func GetCoins(ctx context.Context, c *binance.Client) ([]Coin, error) {
 	return signed[[]Coin](ctx, c, &binance.Request{Method: http.MethodGet, Path: "/sapi/v1/capital/config/getall"})
 }
 
+// DepositAddressOptions configures an address lookup. A blank Network uses
+// Binance's default network. Amount is a positive decimal string and is
+// required for LIGHTNING.
+type DepositAddressOptions struct {
+	Coin, Network, Amount string
+}
+
 // GetDepositAddress returns the address for a coin on the given network.
-// An empty network selects the coin's default network.
+// An empty network selects the coin's default network. Use
+// GetDepositAddressWithOptions for networks that require an amount.
 func GetDepositAddress(ctx context.Context, c *binance.Client, coin, network string) (*DepositAddress, error) {
+	return getDepositAddress(ctx, c, DepositAddressOptions{Coin: coin, Network: network})
+}
+
+// GetDepositAddressWithOptions returns the deposit address or invoice, with a
+// specified amount when needed. See Binance's Capital REST specification:
+// https://developers.binance.com/en/docs/catalog/core-trading-wallet/api/rest-api/capital
+func GetDepositAddressWithOptions(ctx context.Context, c *binance.Client, options DepositAddressOptions) (*DepositAddress, error) {
+	if strings.TrimSpace(options.Coin) == "" {
+		return nil, fmt.Errorf("binance wallet: coin is required")
+	}
+	if strings.EqualFold(strings.TrimSpace(options.Network), "LIGHTNING") && options.Amount == "" {
+		return nil, fmt.Errorf("binance wallet: amount is required for LIGHTNING")
+	}
+	if options.Amount != "" && !positiveDecimal(options.Amount) {
+		return nil, fmt.Errorf("binance wallet: deposit address amount must be positive decimal text")
+	}
+	return getDepositAddress(ctx, c, options)
+}
+
+func getDepositAddress(ctx context.Context, c *binance.Client, options DepositAddressOptions) (*DepositAddress, error) {
 	req := &binance.Request{Method: http.MethodGet, Path: "/sapi/v1/capital/deposit/address"}
-	req.SetParam("coin", coin).SetOptionalParam("network", network)
+	req.SetParam("coin", options.Coin).SetOptionalParam("network", options.Network).SetOptionalParam("amount", options.Amount)
 	return signed[*DepositAddress](ctx, c, req)
 }
 
