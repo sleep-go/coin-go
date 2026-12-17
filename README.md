@@ -8,6 +8,8 @@ coin-go 是一个面向 Go 开发者的交易所 API 封装库。仓库包含 Bi
 go get github.com/sleep-go/coin-go
 ```
 
+上面的命令优先安装最新的正式版本标签，不一定包含 `main` 上刚合并的修复。需要试用主分支时，运行 `go get github.com/sleep-go/coin-go@main`；需要可复现的构建时，固定到具体版本或提交。
+
 ## 快速开始：无密钥访问现货公共接口
 
 ```go
@@ -50,6 +52,7 @@ func main() {
 ## 开发和贡献
 
 - `go test ./...` 运行默认离线测试，不需要交易所密钥。
+- `go test -race ./...` 在支持 Go 竞态检测的环境中检查默认测试覆盖到的并发路径。
 - 已有的在线集成测试默认不运行。仅在理解各测试的网络请求和账户影响后，使用 `-tags=integration` 选择要运行的用例，不要对生产账户整套运行。合约测试读取 `BINANCE_FUTURES_TEST_API_KEY` 和 `BINANCE_FUTURES_TEST_SECRET_KEY`。
 - 欢迎提交最小复现和 PR。请注明 Go 版本、涉及的接口和预期行为；不要附上真实凭据或账户数据。首次贡献可从增加离线回归用例开始。
 

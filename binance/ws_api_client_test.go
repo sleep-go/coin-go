@@ -1,0 +1,178 @@
+package binance
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/gorilla/websocket"
+)
+
+func testWSAPI(t *testing.T, serve func(*websocket.Conn)) *Client {
+	t.Helper()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := (&websocket.Upgrader{}).Upgrade(w, r, nil)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer conn.Close()
+		serve(conn)
+	}))
+	t.Cleanup(server.Close)
+	client := NewWsApiHMACClient("", "", strings.Replace(server.URL, "http", "ws", 1))
+	t.Cleanup(func() { client.Close() })
+	return client
+}
+
+func TestWSAPIConcurrentResponses(t *testing.T) {
+	const count = 24
+	c := testWSAPI(t, func(conn *websocket.Conn) {
+		msgs := make([]WsReqMsg, count)
+		for i := range msgs {
+			if err := conn.ReadJSON(&msgs[i]); err != nil {
+				return
+			}
+		}
+		for i := count - 1; i >= 0; i-- {
+			if err := conn.WriteJSON(msgs[i]); err != nil {
+				return
+			}
+		}
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	results := make(chan error, count)
+	for i := 0; i < count; i++ {
+		go func() {
+			path := fmt.Sprintf("echo.%d", i)
+			resp, err := WsApiHandler[WsReqMsg](ctx, c, &Request{Path: path})
+			if err == nil && resp.Method != path {
+				err = fmt.Errorf("expected %q, got %q", path, resp.Method)
+			}
+			results <- err
+		}()
+	}
+	for i := 0; i < count; i++ {
+		if err := <-results; err != nil {
+			t.Error(err)
+		}
+	}
+}
+
+func TestWSAPICancelAndLateResponse(t *testing.T) {
+	ctx, stop := context.WithTimeout(context.Background(), 5*time.Second)
+	defer stop()
+	first, cancel := context.WithCancel(ctx)
+	defer cancel()
+	c := testWSAPI(t, func(conn *websocket.Conn) {
+		var a, b WsReqMsg
+		if conn.ReadJSON(&a) != nil {
+			return
+		}
+		cancel()
+		if conn.ReadJSON(&b) != nil {
+			return
+		}
+		conn.WriteJSON(a)
+		conn.WriteJSON(b)
+	})
+	req := &Request{Path: "ping"}
+	if _, err := c.sendWsApiMsg(first, req); !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancel: %v", err)
+	}
+	if _, err := c.sendWsApiMsg(ctx, req); err != nil {
+		t.Fatal(err)
+	}
+	if len(req.query) != 0 {
+		t.Fatal("request mutated")
+	}
+}
+
+func TestWSAPIDisconnect(t *testing.T) {
+	c := testWSAPI(t, func(conn *websocket.Conn) { conn.ReadMessage() })
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	for i := 0; i < 2; i++ {
+		if _, err := c.sendWsApiMsg(ctx, &Request{Path: "ping"}); err == nil || ctx.Err() != nil {
+			t.Fatalf("expected connection error, got %v", err)
+		}
+	}
+}
+func TestWSAPIDialFailure(t *testing.T) {
+	server := httptest.NewServer(http.NotFoundHandler())
+	defer server.Close()
+	c := NewWsApiHMACClient("", "", strings.Replace(server.URL, "http", "ws", 1))
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if _, err := c.sendWsApiMsg(ctx, &Request{Path: "ping"}); !errors.Is(err, websocket.ErrBadHandshake) {
+		t.Errorf("got %v", err)
+	}
+	c.Close()
+}
+
+func TestWSAPIClosePending(t *testing.T) {
+	ready := make(chan struct{})
+	c := testWSAPI(t, func(conn *websocket.Conn) {
+		if _, _, err := conn.ReadMessage(); err != nil {
+			return
+		}
+		close(ready)
+		conn.ReadMessage()
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	result := make(chan error, 1)
+	go func() { _, err := c.sendWsApiMsg(ctx, &Request{Path: "ping"}); result <- err }()
+	select {
+	case <-ready:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	if err := c.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-result; !errors.Is(err, net.ErrClosed) {
+		t.Fatalf("got %v", err)
+	}
+	c.wsAPI.mu.Lock()
+	defer c.wsAPI.mu.Unlock()
+	if len(c.ReqResponseMap) != 0 {
+		t.Error("pending requests after Close")
+	}
+}
+
+func TestWSAPISignature(t *testing.T) {
+	c := testWSAPI(t, func(conn *websocket.Conn) {
+		var msg WsReqMsg
+		if conn.ReadJSON(&msg) == nil {
+			conn.WriteJSON(msg)
+		}
+	})
+	c.APIKey, c.SecretKey = "fake-id", "fake-secret"
+	var logs bytes.Buffer
+	c.Debug = true
+	c.Logger.SetOutput(&logs)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	req := (&Request{Path: "echo"}).SetNeedSign(true).SetParam("signature", "stale")
+	resp, err := WsApiHandler[WsReqMsg](ctx, c, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	params := resp.Params.(map[string]any)
+	want := signPayload("apiKey=fake-id&timestamp="+params["timestamp"].(string), c.SecretKey)
+	if params["signature"] != want || req.query.Get("signature") != "stale" {
+		t.Fatal("incorrect or mutated signature")
+	}
+	if strings.Contains(logs.String(), want) || strings.Contains(logs.String(), c.APIKey) {
+		t.Error("credentials in debug logs")
+	}
+}
