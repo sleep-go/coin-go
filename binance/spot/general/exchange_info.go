@@ -2,9 +2,9 @@ package general
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
-	"strings"
 
 	"github.com/sleep-go/coin-go/binance"
 	"github.com/sleep-go/coin-go/binance/consts"
@@ -43,25 +43,30 @@ type exchangeInfoResponse struct {
 	} `json:"rateLimits"`
 	ExchangeFilters []interface{} `json:"exchangeFilters"`
 	Symbols         []struct {
-		Symbol                     string   `json:"symbol"`
-		Status                     string   `json:"status"`
-		BaseAsset                  string   `json:"baseAsset"`
-		BaseAssetPrecision         int      `json:"baseAssetPrecision"`
-		QuoteAsset                 string   `json:"quoteAsset"`
-		QuotePrecision             int      `json:"quotePrecision"`
-		QuoteAssetPrecision        int      `json:"quoteAssetPrecision"`
-		BaseCommissionPrecision    int      `json:"baseCommissionPrecision"`
-		QuoteCommissionPrecision   int      `json:"quoteCommissionPrecision"`
-		OrderTypes                 []string `json:"orderTypes"`
-		IcebergAllowed             bool     `json:"icebergAllowed"`
-		OcoAllowed                 bool     `json:"ocoAllowed"`
-		OtoAllowed                 bool     `json:"otoAllowed"`
-		QuoteOrderQtyMarketAllowed bool     `json:"quoteOrderQtyMarketAllowed"`
-		AllowTrailingStop          bool     `json:"allowTrailingStop"`
-		CancelReplaceAllowed       bool     `json:"cancelReplaceAllowed"`
-		IsSpotTradingAllowed       bool     `json:"isSpotTradingAllowed"`
-		IsMarginTradingAllowed     bool     `json:"isMarginTradingAllowed"`
-		Filters                    []struct {
+		Symbol                          string   `json:"symbol"`
+		Status                          string   `json:"status"`
+		BaseAsset                       string   `json:"baseAsset"`
+		BaseAssetPrecision              int      `json:"baseAssetPrecision"`
+		QuoteAsset                      string   `json:"quoteAsset"`
+		QuotePrecision                  int      `json:"quotePrecision"`
+		QuoteAssetPrecision             int      `json:"quoteAssetPrecision"`
+		BaseCommissionPrecision         int      `json:"baseCommissionPrecision"`
+		QuoteCommissionPrecision        int      `json:"quoteCommissionPrecision"`
+		OrderTypes                      []string `json:"orderTypes"`
+		IcebergAllowed                  bool     `json:"icebergAllowed"`
+		OcoAllowed                      bool     `json:"ocoAllowed"`
+		OtoAllowed                      bool     `json:"otoAllowed"`
+		OpoAllowed                      bool     `json:"opoAllowed"`
+		AmendAllowed                    bool     `json:"amendAllowed"`
+		PegInstructionsAllowed          bool     `json:"pegInstructionsAllowed"`
+		MarketQuoteNotionalLimitAllowed bool     `json:"marketQuoteNotionalLimitAllowed"`
+		LimitQuoteNotionalLimitAllowed  bool     `json:"limitQuoteNotionalLimitAllowed"`
+		QuoteOrderQtyMarketAllowed      bool     `json:"quoteOrderQtyMarketAllowed"`
+		AllowTrailingStop               bool     `json:"allowTrailingStop"`
+		CancelReplaceAllowed            bool     `json:"cancelReplaceAllowed"`
+		IsSpotTradingAllowed            bool     `json:"isSpotTradingAllowed"`
+		IsMarginTradingAllowed          bool     `json:"isMarginTradingAllowed"`
+		Filters                         []struct {
 			FilterType            string `json:"filterType"`
 			MinPrice              string `json:"minPrice,omitempty"`
 			MaxPrice              string `json:"maxPrice,omitempty"`
@@ -93,30 +98,53 @@ type exchangeInfoResponse struct {
 	} `json:"symbols"`
 }
 
-// Call
-// 备注:
-// 如果参数 symbol 或者 symbols 提供的交易对不存在, 系统会返回错误并提示交易对不正确.
-// 所有的参数都是可选的.
-// permissions 支持单个或者多个值, 比如 SPOT, ["MARGIN","LEVERAGED"].
-// 如果permissions值没有提供, 其默认值为 ["SPOT","MARGIN","LEVERAGED"].
-// 如果想显示所有交易权限，需要分别指定(比如，["SPOT","MARGIN",...]). 从 账户与交易对权限 查看交易权限列表.
-func (ex *exchangeInfoRequest) Call(ctx context.Context) (body *exchangeInfoResponse, err error) {
-	r := &binance.Request{
-		Method: http.MethodGet,
-		Path:   consts.ApiExchangeInfo,
+// ExchangeInfoResponse contains Spot exchange and symbol trading rules.
+// Existing callers of NewExchangeInfo use the same response type.
+type ExchangeInfoResponse = exchangeInfoResponse
+
+// ExchangeInfoFilter selects the rules to query. An individual symbol or a
+// symbol list cannot be combined with permissions or status. Nil
+// ShowPermissionSets preserves the exchange's default.
+type ExchangeInfoFilter struct {
+	Symbol             string
+	Symbols            []string
+	Permissions        []string
+	ShowPermissionSets *bool
+	SymbolStatus       string
+}
+
+// GetExchangeInfo queries the public Spot trading rules.
+func GetExchangeInfo(ctx context.Context, client *binance.Client, f ExchangeInfoFilter) (*ExchangeInfoResponse, error) {
+	hasSymbol := f.Symbol != "" || len(f.Symbols) != 0
+	if f.Symbol != "" && len(f.Symbols) != 0 || hasSymbol && (len(f.Permissions) != 0 || f.SymbolStatus != "") {
+		return nil, fmt.Errorf("binance: exchange info symbol filters cannot be combined with other symbol, permission or status filters")
 	}
-	if len(ex.symbols) > 0 {
-		result := fmt.Sprintf(`["%s"]`, strings.Join(ex.symbols, `","`))
-		r.SetParam("symbols", result)
+	r := &binance.Request{Method: http.MethodGet, Path: consts.ApiExchangeInfo}
+	r.SetOptionalParam("symbol", f.Symbol).SetOptionalParam("symbolStatus", f.SymbolStatus)
+	for _, filter := range []struct {
+		name   string
+		values []string
+	}{{"symbols", f.Symbols}, {"permissions", f.Permissions}} {
+		if len(filter.values) == 0 {
+			continue
+		}
+		b, err := json.Marshal(filter.values)
+		if err != nil {
+			return nil, fmt.Errorf("binance: encode exchange info filter %s: %w", filter.name, err)
+		}
+		r.SetParam(filter.name, string(b))
 	}
-	if len(ex.permissions) > 0 {
-		result := fmt.Sprintf(`["%s"]`, strings.Join(ex.permissions, `","`))
-		r.SetParam("permissions", result)
+	if f.ShowPermissionSets != nil {
+		r.SetParam("showPermissionSets", *f.ShowPermissionSets)
 	}
-	resp, err := ex.Do(ctx, r)
+	resp, err := client.Do(ctx, r)
 	if err != nil {
-		ex.Debugf("response err:%v", err)
 		return nil, err
 	}
-	return utils.ParseHttpResponse[*exchangeInfoResponse](resp)
+	return utils.ParseHttpResponse[*ExchangeInfoResponse](resp)
+}
+
+// Call queries the Spot rules using the legacy symbol-list and permission inputs.
+func (ex *exchangeInfoRequest) Call(ctx context.Context) (*exchangeInfoResponse, error) {
+	return GetExchangeInfo(ctx, ex.Client, ExchangeInfoFilter{Symbols: ex.symbols, Permissions: ex.permissions})
 }
