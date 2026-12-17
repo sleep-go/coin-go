@@ -4,9 +4,11 @@ package wallet
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/sleep-go/coin-go/binance"
 	"github.com/sleep-go/coin-go/pkg/utils"
@@ -97,6 +99,29 @@ func GetDepositAddress(ctx context.Context, c *binance.Client, coin, network str
 	return signed[*DepositAddress](ctx, c, req)
 }
 
+// Capital history limits are documented by Binance for both endpoints:
+// https://developers.binance.com/en/docs/catalog/core-trading-wallet/api/rest-api/capital
+const (
+	capitalHistoryMaxPageSize         = 1000
+	capitalHistoryMaxWindowDays       = 90
+	withdrawOrderHistoryMaxWindowDays = 7
+	withdrawalHistoryMaxIDs           = 45
+)
+
+func validateCapitalHistory(start, end, limit, maxWindowDays int64) error {
+	if limit > capitalHistoryMaxPageSize {
+		return fmt.Errorf("binance wallet: history limit cannot exceed %d", capitalHistoryMaxPageSize)
+	}
+	// Zero bounds are intentionally omitted so Binance can apply its defaults.
+	if start < 0 || end < 0 || (start != 0 && end != 0 && end < start) {
+		return fmt.Errorf("binance wallet: invalid history time bounds")
+	}
+	if start != 0 && end != 0 && end-start >= maxWindowDays*(24*time.Hour).Milliseconds() {
+		return fmt.Errorf("binance wallet: history time range must be less than %d days", maxWindowDays)
+	}
+	return nil
+}
+
 // DepositFilter selects deposits. Nil Status omits the filter; zero means pending.
 type DepositFilter struct {
 	Coin, TxID                        string
@@ -106,7 +131,11 @@ type DepositFilter struct {
 }
 
 // GetDepositHistory returns one page of deposits, without auto-pagination.
+// Binance permits up to 1000 rows and a range under 90 days when both times are set.
 func GetDepositHistory(ctx context.Context, c *binance.Client, f DepositFilter) ([]Deposit, error) {
+	if err := validateCapitalHistory(f.StartTime, f.EndTime, f.Limit, capitalHistoryMaxWindowDays); err != nil {
+		return nil, err
+	}
 	req := &binance.Request{Method: http.MethodGet, Path: "/sapi/v1/capital/deposit/hisrec"}
 	req.SetOptionalParam("coin", f.Coin).SetOptionalParam("txId", f.TxID)
 	if f.IncludeSource {
@@ -126,10 +155,22 @@ type WithdrawalFilter struct {
 }
 
 // GetWithdrawalHistory returns one page of withdrawals. This does not move funds.
+// Explicit ranges must be under 90 days, or under 7 days when WithdrawOrderID is set.
 func GetWithdrawalHistory(ctx context.Context, c *binance.Client, f WithdrawalFilter) ([]Withdrawal, error) {
+	maxWindowDays := int64(capitalHistoryMaxWindowDays)
+	if f.WithdrawOrderID != "" {
+		maxWindowDays = withdrawOrderHistoryMaxWindowDays
+	}
+	if err := validateCapitalHistory(f.StartTime, f.EndTime, f.Limit, maxWindowDays); err != nil {
+		return nil, err
+	}
+	ids := strings.Join(f.IDs, ",")
+	if ids != "" && strings.Count(ids, ",")+1 > withdrawalHistoryMaxIDs {
+		return nil, fmt.Errorf("binance wallet: withdrawal history accepts at most %d IDs", withdrawalHistoryMaxIDs)
+	}
 	req := &binance.Request{Method: http.MethodGet, Path: "/sapi/v1/capital/withdraw/history"}
 	req.SetOptionalParam("coin", f.Coin).SetOptionalParam("withdrawOrderId", f.WithdrawOrderID)
-	req.SetOptionalParam("idList", strings.Join(f.IDs, ","))
+	req.SetOptionalParam("idList", ids)
 	addHistoryParams(req, f.Status, f.StartTime, f.EndTime, f.Offset, f.Limit)
 	return signed[[]Withdrawal](ctx, c, req)
 }
