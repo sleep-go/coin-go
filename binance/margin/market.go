@@ -92,7 +92,11 @@ func GetIsolatedTiers(ctx context.Context, c *binance.Client, symbol string, tie
 	return query[[]IsolatedTier](ctx, c, req)
 }
 
-// GetLeverageBrackets queries Binance Margin leverage brackets.
+// GetLeverageBrackets queries the legacy Cross Margin Pro leverage brackets.
+//
+// Deprecated: Binance's 2026-04-13 Margin changelog states that the endpoint
+// is no longer supported. This wrapper retains its original request path.
+// https://developers.binance.com/en/docs/products/margin-trading/change-log
 func GetLeverageBrackets(ctx context.Context, c *binance.Client) ([]LeverageBracket, error) {
 	req := &binance.Request{Method: http.MethodGet, Path: "/sapi/v1/margin/leverageBracket"}
 
