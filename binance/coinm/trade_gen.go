@@ -441,6 +441,11 @@ func (c *Client) ModifyBatchOrders(ctx context.Context, p ModifyBatchOrdersParam
 			return out, fmt.Errorf("ModifyBatchOrders: batchOrders[%d].quantity is required", i)
 		}
 	}
+	for i, item := range p.BatchOrders {
+		if item.OrderID == nil && strings.TrimSpace(item.OrigClientOrderID) == "" {
+			return out, fmt.Errorf("ModifyBatchOrders: batchOrders[%d]: orderId or origClientOrderId is required", i)
+		}
+	}
 	req := &binance.Request{Method: "PUT", Path: "/dapi/v1/batchOrders"}
 	if len(p.BatchOrders) > 0 {
 		b, err := json.Marshal(p.BatchOrders)
@@ -684,6 +689,9 @@ func (c *Client) ModifyOrder(ctx context.Context, p ModifyOrderParams) (out Modi
 	}
 	if strings.TrimSpace(p.Quantity) == "" {
 		return out, fmt.Errorf("ModifyOrder: quantity is required")
+	}
+	if p.OrderID == nil && strings.TrimSpace(p.OrigClientOrderID) == "" {
+		return out, fmt.Errorf("ModifyOrder: orderId or origClientOrderId is required")
 	}
 	req := &binance.Request{Method: "PUT", Path: "/dapi/v1/order"}
 	req.SetParam("symbol", p.Symbol)

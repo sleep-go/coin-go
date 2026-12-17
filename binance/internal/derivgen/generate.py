@@ -109,6 +109,35 @@ def nonblank_checks(op):
     return checks
 
 
+def one_of_fields_checks(op):
+    checks = []
+    for parent, keys in op.get("requireOneOfFields", {}).items():
+        schema, ref, label, extra = op["params"], "p", "", ""
+        if parent:
+            items = schema.get(parent)
+            if not isinstance(items, list):
+                raise ValueError(f'{op["name"]}: {parent} is not an array of objects')
+            schema, ref, label, extra = items[0], "item", f'{parent}[%d]: ', ", i"
+            checks.append(f'for i, item := range p.{field(parent)} {{')
+        if len(keys) < 2:
+            raise ValueError(f'{op["name"]}: requireOneOfFields needs at least two alternatives')
+        empty = []
+        for key in keys:
+            value = f'{ref}.{field(key)}'
+            typ = schema.get(key)
+            if typ in ("string", "decimal"):
+                empty.append(f'strings.TrimSpace({value}) == ""')
+            elif typ in ("int64", "bool"):
+                empty.append(f'{value} == nil')
+            else:
+                raise ValueError(f'{op["name"]}: {key} is not an optional scalar field')
+        condition, names = " && ".join(empty), " or ".join(keys)
+        checks.append(f'if {condition} {{return out, fmt.Errorf("{op["name"]}: {label}{names} is required"{extra})}}')
+        if parent:
+            checks.append("}")
+    return checks
+
+
 def operation(op):
     name, path, verb = op["name"], op["path"], op["method"]
     if verb not in ("GET", "POST", "PUT", "DELETE"):
@@ -117,7 +146,7 @@ def operation(op):
     structs = []
     result = result_type(op["result"], name + "Result", structs)
     signature = "ctx context.Context"
-    body = array_checks(op) + nonblank_checks(op)
+    body = array_checks(op) + nonblank_checks(op) + one_of_fields_checks(op)
     body.append(f'req := &binance.Request{{Method: "{verb}", Path: "{path}"}}')
     if op["params"]:
         params = params_type(op["params"], name + "Params", structs)
