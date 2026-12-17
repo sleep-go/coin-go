@@ -18,6 +18,7 @@ type BookTicker interface {
 
 type bookTickerRequest struct {
 	*binance.Client
+	options RESTOptions
 	symbols []string
 }
 
@@ -30,7 +31,12 @@ type bookTickerResponse struct {
 }
 
 func NewBookTicker(client *binance.Client, symbols []string) BookTicker {
-	return &bookTickerRequest{Client: client, symbols: symbols}
+	return NewBookTickerWithOptions(client, symbols, RESTOptions{})
+}
+
+// NewBookTickerWithOptions queries the best bid and ask using optional REST filters.
+func NewBookTickerWithOptions(client *binance.Client, symbols []string, options RESTOptions) BookTicker {
+	return &bookTickerRequest{Client: client, options: options, symbols: symbols}
 }
 func (b *bookTickerRequest) Call(ctx context.Context) (body []*bookTickerResponse, err error) {
 	req := &binance.Request{
@@ -41,6 +47,7 @@ func (b *bookTickerRequest) Call(ctx context.Context) (body []*bookTickerRespons
 		result := fmt.Sprintf(`["%s"]`, strings.Join(b.symbols, `","`))
 		req.SetParam("symbols", result)
 	}
+	req.SetOptionalParam("symbolStatus", b.options.SymbolStatus)
 	res, err := b.Do(ctx, req)
 	if err != nil {
 		b.Debugf("response err:%v", err)

@@ -32,6 +32,7 @@ type TradingDay interface {
 // 默认值: FULL
 type tradingDayRequest struct {
 	*binance.Client
+	options  RESTOptions
 	symbols  []string
 	timeZone string
 	_type    enums.TickerType
@@ -39,7 +40,12 @@ type tradingDayRequest struct {
 
 // NewTradingDay 交易日行情(Ticker)
 func NewTradingDay(client *binance.Client, symbols []string, timeZone string, _type enums.TickerType) TradingDay {
-	return &tradingDayRequest{Client: client, symbols: symbols, timeZone: timeZone, _type: _type}
+	return NewTradingDayWithOptions(client, symbols, timeZone, _type, RESTOptions{})
+}
+
+// NewTradingDayWithOptions queries trading-day price statistics using optional REST filters.
+func NewTradingDayWithOptions(client *binance.Client, symbols []string, timeZone string, _type enums.TickerType, options RESTOptions) TradingDay {
+	return &tradingDayRequest{Client: client, options: options, symbols: symbols, timeZone: timeZone, _type: _type}
 }
 
 type tradingDayResponse struct {
@@ -69,8 +75,9 @@ func (t *tradingDayRequest) Call(ctx context.Context) (body []*tradingDayRespons
 		result := fmt.Sprintf(`["%s"]`, strings.Join(t.symbols, `","`))
 		req.SetParam("symbols", result)
 	}
-	req.SetParam("timeZone", t.timeZone)
+	req.SetOptionalParam("timeZone", t.timeZone)
 	req.SetParam("type", t._type.String())
+	req.SetOptionalParam("symbolStatus", t.options.SymbolStatus)
 	resp, err := t.Do(ctx, req)
 	if err != nil {
 		t.Debugf("response err:%v", err)
