@@ -116,13 +116,30 @@ func NewED25519Client(apiKey, privateKeyPath string, baseURL ...string) *Client 
 func (c *Client) request(ctx context.Context, r *Request) (*http.Request, error) {
 	// 每次请求独立生成签名，避免重试时将上次的签名计入待签名内容。
 	query := r.query
-	body := r.form.Encode()
+	form := r.form
+	if r.jsonBody != nil && (len(form) != 0 || r.signForm) {
+		return nil, fmt.Errorf("binance: JSON body cannot be mixed with form parameters")
+	}
+	if r.signForm && len(query) != 0 {
+		return nil, fmt.Errorf("binance: signed form cannot be mixed with query parameters")
+	}
+	contentType := "application/x-www-form-urlencoded"
+	if r.jsonBody != nil {
+		contentType = "application/json"
+	}
 	if r.needSign {
-		signed := Request{query: maps.Clone(r.query)}
+		values := query
+		if r.signForm {
+			values = form
+		}
+		signed := Request{query: maps.Clone(values)}
 		signed.query.Del("signature")
 		signed.SetOptionalParam("recvWindow", c.TimeOffset)
 		signed.SetParam("timestamp", time.Now().UnixMilli())
-		raw := signed.query.Encode() + body
+		raw := signed.query.Encode()
+		if !r.signForm && r.jsonBody == nil {
+			raw += form.Encode()
+		}
 		var signature string
 		switch {
 		case c.SecretKey != "":
@@ -136,7 +153,15 @@ func (c *Client) request(ctx context.Context, r *Request) (*http.Request, error)
 			return nil, fmt.Errorf("binance: could not sign REST request with configured key")
 		}
 		signed.SetParam("signature", signature)
-		query = signed.query
+		if r.signForm {
+			form = signed.query
+		} else {
+			query = signed.query
+		}
+	}
+	body := form.Encode()
+	if r.jsonBody != nil {
+		body = string(r.jsonBody)
 	}
 	fullURL := c.BaseURL + r.Path
 	if encoded := query.Encode(); encoded != "" {
@@ -151,7 +176,7 @@ func (c *Client) request(ctx context.Context, r *Request) (*http.Request, error)
 		return nil, err
 	}
 	req.Header.Set("X-MBX-APIKEY", c.APIKey)
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Content-Type", contentType)
 	c.Debugf("request: %s %s", req.Method, req.URL.Path)
 	return req, nil
 }

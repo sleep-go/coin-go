@@ -9,6 +9,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"log"
 	"net/url"
@@ -23,10 +24,15 @@ type Request struct {
 	query    url.Values
 	form     url.Values
 	needSign bool
+	jsonBody []byte
+	signForm bool
 }
 
 func (r *Request) SetNeedSign(needSign bool) *Request {
 	r.needSign = needSign
+	if !needSign {
+		r.signForm = false
+	}
 	return r
 }
 
@@ -88,8 +94,28 @@ func (r *Request) SetFormParam(key, value string) *Request {
 	return r
 }
 
+// SetJSONBody marshals the payload as application/json. For signed requests,
+// only the query is signed; use only for endpoints documenting that convention.
+func (r *Request) SetJSONBody(payload any) error {
+	body, err := json.Marshal(payload)
+	if err != nil {
+		return err
+	}
+	r.jsonBody = body
+	return nil
+}
+
+// SetNeedFormSign places the timestamp, receive window and signature in the
+// form body. Do not mix with query parameters or a JSON body.
+func (r *Request) SetNeedFormSign() *Request {
+	r.needSign = true
+	r.signForm = true
+	return r
+}
+
 func (r *Request) Reset() *Request {
 	r.form = nil
+	r.jsonBody = nil
 	r.query = nil
 	return r
 }
