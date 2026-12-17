@@ -2,6 +2,8 @@ package trading
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"net/http"
 
 	"github.com/sleep-go/coin-go/binance"
@@ -95,13 +97,21 @@ func (d *deleteOrderRequest) Call(ctx context.Context) (body *deleteOrderRespons
 
 // CallBatch 批量撤销订单 (TRADE)
 func (d *deleteOrderRequest) CallBatch(ctx context.Context, orderIdList []int64) (body []*deleteOrderResponse, err error) {
+	if len(orderIdList) < 1 || len(orderIdList) > 10 {
+		return nil, fmt.Errorf("binance futures: orderIdList requires 1 to 10 order IDs")
+	}
+	encodedIDs, err := json.Marshal(orderIdList)
+	if err != nil {
+		return nil, fmt.Errorf("binance futures: encode orderIdList: %w", err)
+	}
+
 	req := &binance.Request{
 		Method: http.MethodDelete,
 		Path:   consts.FApiBatchOrders,
 	}
 	req.SetNeedSign(true)
 	req.SetParam("symbol", d.symbol)
-	req.SetOptionalParam("orderIdList", orderIdList)
+	req.SetParam("orderIdList", string(encodedIDs))
 	resp, err := d.Do(ctx, req)
 	if err != nil {
 		d.Debugf("CallBatch response err:%v", err)
