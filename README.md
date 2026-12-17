@@ -49,7 +49,7 @@ func main() {
 | Binance 合约 REST | 部分公共行情、账户和交易请求；覆盖不完整 |
 | TronGrid | 部分账户、合约、资产与事件查询 |
 
-上表描述代码现状，不承诺覆盖全部接口或兼容所有线上变更。参考 [Binance 开发者文档](https://developers.binance.com/docs/zh-CN) 和 [Binance 模块说明](binance/README.md)。
+各产品的具体覆盖和未验证项见 [Binance 接口覆盖清单](docs/binance-coverage.md)。上表不承诺覆盖全部接口或兼容所有线上变更。参考 [Binance 开发者文档](https://developers.binance.com/docs/zh-CN) 和 [Binance 模块说明](binance/README.md)。
 
 RSA 或 Ed25519 密钥文件使用 `binance.NewRSAClient` 或 `binance.NewEd25519Client` 加载。这两个构造函数返回错误，不会因为缺少文件或格式不正确而中止进程。旧构造函数仍保留其原有调用方式。
 

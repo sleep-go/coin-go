@@ -78,7 +78,7 @@ func (a *aggTradesRequest) Call(ctx context.Context) (body []*aggTradesResponse,
 		Path:   consts.ApiMarketAggTrades,
 	}
 	req.SetParam("symbol", a.symbol)
-	req.SetParam("limit", a.limit)
+	req.SetOptionalParam("limit", a.limit)
 	req.SetOptionalParam("fromId", a.fromId)
 	req.SetOptionalParam("startTime", a.startTime)
 	req.SetOptionalParam("endTime", a.endTime)

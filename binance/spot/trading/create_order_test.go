@@ -58,3 +58,31 @@ func TestSpotRESTOrderStrategyType(t *testing.T) {
 		})
 	}
 }
+
+func TestSpotRESTTestWithoutCommission(t *testing.T) {
+	for _, status := range []int{http.StatusOK, http.StatusBadRequest} {
+		var calls atomic.Int32
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			calls.Add(1)
+			q := r.URL.Query()
+			if r.Method != "POST" || r.URL.Path != "/api/v3/order/test" || q.Has("quantity") || q.Get("quoteOrderQty") != "25.00" || q.Has("computeCommissionRates") || q.Get("signature") == "" {
+				t.Error("expected a signed quote-only test without commission computation")
+			}
+			w.WriteHeader(status)
+			if status == http.StatusOK {
+				io.WriteString(w, `{}`)
+			} else {
+				io.WriteString(w, `{"code":-1013,"msg":"Filter failure"}`)
+			}
+		}))
+		c := binance.NewClient("test", "test", srv.URL)
+		result, err := NewOrder(c, "BTCUSDT").SetSide("BUY").SetType("MARKET").SetQuoteOrderQty("25.00").CallTest(context.Background(), false)
+		srv.Close()
+		if calls.Load() != 1 {
+			t.Fatalf("test requests: %d", calls.Load())
+		}
+		if status == http.StatusOK && (result == nil || err != nil) || status == http.StatusBadRequest && err == nil {
+			t.Fatalf("validation HTTP %d: %+v %v", status, result, err)
+		}
+	}
+}

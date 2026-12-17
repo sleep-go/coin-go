@@ -19,7 +19,7 @@ type Klines interface {
 	CallContinuousKlines(ctx context.Context) (body []*KlinesResponse, err error)
 	// CallIndexPriceKlines 价格指数K线数据
 	CallIndexPriceKlines(ctx context.Context) (body []*KlinesResponse, err error)
-	// CallMarkPriceKlines 价格指数K线数据
+	// CallMarkPriceKlines 标记价格K线数据
 	CallMarkPriceKlines(ctx context.Context) (body []*KlinesResponse, err error)
 	// CallPremiumIndexKlines 溢价指数K线数据
 	CallPremiumIndexKlines(ctx context.Context) (body []*KlinesResponse, err error)
@@ -100,114 +100,48 @@ func (k *klinesRequest) SetTimeZone(timeZone string) *klinesRequest {
 	return k
 }
 
-// Call 请注意：
-//
-// 如果未发送startTime和endTime，将返回最近的K线数据。
-// timeZone支持的值包括：
-// 小时和分钟（例如 -1:00，05:45）
-// 仅小时（例如 0，8，4）
-// 接受的值范围严格为 [-12:00 到 +14:00]（包括边界）
-// 如果提供了timeZone，K线间隔将在该时区中解释，而不是在UTC中。
-// 请注意，无论timeZone如何，startTime和endTime始终以UTC时区解释。
-func (k *klinesRequest) Call(ctx context.Context) (body []*KlinesResponse, err error) {
-	req := &binance.Request{
-		Method: http.MethodGet,
-		Path:   consts.FApiMarketKLines,
-	}
-	req.SetParam("symbol", k.symbol)
-	req.SetParam("limit", k.limit)
-	req.SetOptionalParam("interval", k.interval)
-	req.SetOptionalParam("startTime", k.startTime)
-	req.SetOptionalParam("endTime", k.endTime)
-	req.SetOptionalParam("timeZone", k.timeZone)
-	resp, err := k.Do(ctx, req)
-	if err != nil {
-		k.Debugf("response err:%v", err)
-		return nil, err
-	}
-	return utils.ParseHttpResponse[[]*KlinesResponse](resp)
+// Call requests USDⓈ-M candles. A zero limit uses the server default.
+// Futures REST does not accept the Spot timeZone parameter.
+func (k *klinesRequest) Call(ctx context.Context) ([]*KlinesResponse, error) {
+	return k.candles(ctx, consts.FApiMarketKLines)
 }
 
-// CallContinuousKlines 连续合约K线数据
-// 每根K线的开盘时间可视为唯一ID
-func (k *klinesRequest) CallContinuousKlines(ctx context.Context) (body []*KlinesResponse, err error) {
-	req := &binance.Request{
-		Method: http.MethodGet,
-		Path:   consts.FApiMarketContinuousKlines,
-	}
-	req.SetParam("pair", k.symbol)
-	req.SetParam("contractType", k.contractType)
-	req.SetParam("limit", k.limit)
-	req.SetOptionalParam("interval", k.interval)
-	req.SetOptionalParam("startTime", k.startTime)
-	req.SetOptionalParam("endTime", k.endTime)
-	req.SetOptionalParam("timeZone", k.timeZone)
-	resp, err := k.Do(ctx, req)
-	if err != nil {
-		k.Debugf("response err:%v", err)
-		return nil, err
-	}
-	return utils.ParseHttpResponse[[]*KlinesResponse](resp)
+// CallContinuousKlines requests continuous contract candles.
+func (k *klinesRequest) CallContinuousKlines(ctx context.Context) ([]*KlinesResponse, error) {
+	return k.candles(ctx, consts.FApiMarketContinuousKlines)
 }
 
-// CallIndexPriceKlines 价格指数K线数据
-func (k *klinesRequest) CallIndexPriceKlines(ctx context.Context) (body []*KlinesResponse, err error) {
-	req := &binance.Request{
-		Method: http.MethodGet,
-		Path:   consts.FApiMarketIndexPriceKlines,
-	}
-	req.SetParam("pair", k.symbol)
-	req.SetParam("contractType", k.contractType)
-	req.SetParam("limit", k.limit)
-	req.SetOptionalParam("interval", k.interval)
-	req.SetOptionalParam("startTime", k.startTime)
-	req.SetOptionalParam("endTime", k.endTime)
-	req.SetOptionalParam("timeZone", k.timeZone)
-	resp, err := k.Do(ctx, req)
-	if err != nil {
-		k.Debugf("response err:%v", err)
-		return nil, err
-	}
-	return utils.ParseHttpResponse[[]*KlinesResponse](resp)
+// CallIndexPriceKlines requests price-index candles by pair.
+func (k *klinesRequest) CallIndexPriceKlines(ctx context.Context) ([]*KlinesResponse, error) {
+	return k.candles(ctx, consts.FApiMarketIndexPriceKlines)
 }
 
-// CallMarkPriceKlines 标记价格K线数据
-func (k *klinesRequest) CallMarkPriceKlines(ctx context.Context) (body []*KlinesResponse, err error) {
-	req := &binance.Request{
-		Method: http.MethodGet,
-		Path:   consts.FApiMarketMarkPriceKlines,
-	}
-	req.SetParam("pair", k.symbol)
-	req.SetParam("contractType", k.contractType)
-	req.SetParam("limit", k.limit)
-	req.SetOptionalParam("interval", k.interval)
-	req.SetOptionalParam("startTime", k.startTime)
-	req.SetOptionalParam("endTime", k.endTime)
-	req.SetOptionalParam("timeZone", k.timeZone)
-	resp, err := k.Do(ctx, req)
-	if err != nil {
-		k.Debugf("response err:%v", err)
-		return nil, err
-	}
-	return utils.ParseHttpResponse[[]*KlinesResponse](resp)
+// CallMarkPriceKlines requests mark-price candles by symbol.
+func (k *klinesRequest) CallMarkPriceKlines(ctx context.Context) ([]*KlinesResponse, error) {
+	return k.candles(ctx, consts.FApiMarketMarkPriceKlines)
 }
 
-// CallPremiumIndexKlines 溢价指数K线数据
-func (k *klinesRequest) CallPremiumIndexKlines(ctx context.Context) (body []*KlinesResponse, err error) {
-	req := &binance.Request{
-		Method: http.MethodGet,
-		Path:   consts.FApiMarketPremiumIndexKlines,
+// CallPremiumIndexKlines requests premium-index candles by symbol.
+func (k *klinesRequest) CallPremiumIndexKlines(ctx context.Context) ([]*KlinesResponse, error) {
+	return k.candles(ctx, consts.FApiMarketPremiumIndexKlines)
+}
+
+func (k *klinesRequest) candles(ctx context.Context, path string) ([]*KlinesResponse, error) {
+	req := &binance.Request{Method: http.MethodGet, Path: path}
+	switch path {
+	case consts.FApiMarketContinuousKlines:
+		req.SetParam("pair", k.symbol).SetParam("contractType", k.contractType)
+	case consts.FApiMarketIndexPriceKlines:
+		req.SetParam("pair", k.symbol)
+	default:
+		req.SetParam("symbol", k.symbol)
 	}
-	req.SetParam("symbol", k.symbol)
-	req.SetParam("contractType", k.contractType)
-	req.SetParam("limit", k.limit)
-	req.SetOptionalParam("interval", k.interval)
+	req.SetOptionalParam("limit", k.limit)
+	req.SetParam("interval", k.interval)
 	req.SetOptionalParam("startTime", k.startTime)
 	req.SetOptionalParam("endTime", k.endTime)
-	req.SetOptionalParam("timeZone", k.timeZone)
 	resp, err := k.Do(ctx, req)
 	if err != nil {
-		k.Debugf("response err:%v", err)
 		return nil, err
 	}
 	return utils.ParseHttpResponse[[]*KlinesResponse](resp)

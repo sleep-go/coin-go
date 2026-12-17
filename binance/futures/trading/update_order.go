@@ -32,7 +32,7 @@ type UpdateOrder interface {
 // 同一订单修改次数最多10000次
 // 改单会将selfTradePreventionMode重置为NONE
 type UpdateOrderRequest struct {
-	*binance.Client
+	*binance.Client   `json:"-"`
 	OrderId           *int64               `json:"orderId,omitempty"`           //系统订单号
 	OrigClientOrderId *string              `json:"origClientOrderId,omitempty"` //用户自定义的订单号
 	Symbol            string               `json:"symbol,omitempty"`            //交易对

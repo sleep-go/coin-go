@@ -36,7 +36,7 @@ type CreateOrder interface {
 	CallBatch(ctx context.Context, data []*CreateOrderRequest) (body []*createOrderResponse, err error)
 }
 type CreateOrderRequest struct {
-	*binance.Client
+	*binance.Client         `json:"-"`
 	Symbol                  string                 `json:"symbol,omitempty"`
 	Side                    enums.SideType         `json:"side,omitempty"`                    //订单方向
 	PositionSide            enums.PositionSideType `json:"positionSide,omitempty"`            //持仓方向，单向持仓模式下非必填，默认且仅可填BOTH;在双向持仓模式下必填,且仅可选择 LONG 或 SHORT

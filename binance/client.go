@@ -161,7 +161,13 @@ func (c *Client) Do(ctx context.Context, r *Request) (*http.Response, error) {
 		c.Debugf("could not build REST request")
 		return nil, err
 	}
-	return c.HTTPClient.Do(request)
+	resp, err := c.HTTPClient.Do(request)
+	// net/http attaches the full request URL to failures. Hide signed
+	// query parameters without losing the transport error or its cause.
+	if transportErr, ok := err.(*url.Error); ok && r.needSign {
+		err = &url.Error{Op: transportErr.Op, URL: request.URL.EscapedPath(), Err: transportErr.Err}
+	}
+	return resp, err
 }
 func (c *Client) Debugf(format string, v ...interface{}) {
 	if c.Debug {

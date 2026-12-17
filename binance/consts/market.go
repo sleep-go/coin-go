@@ -26,7 +26,7 @@ const (
 	FApiMarketIndexPriceKlines = "/fapi/v1/indexPriceKlines"
 
 	// FApiMarketMarkPriceKlines 标记价格K线数据,每根K线的开盘时间可视为唯一ID
-	FApiMarketMarkPriceKlines = "/fapi/v1/indexPriceKlines"
+	FApiMarketMarkPriceKlines = "/fapi/v1/markPriceKlines"
 
 	// FApiMarketPremiumIndexKlines 溢价指数K线数据
 	//合约溢价指数K线。每根K线的开盘时间可视为唯一ID。

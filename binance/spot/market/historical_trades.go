@@ -55,7 +55,7 @@ func (t *historyTradesRequest) Call(ctx context.Context) (body []*tradesResponse
 		Path:   consts.ApiMarketHistoricalTrades,
 	}
 	req.SetParam("symbol", t.symbol)
-	req.SetParam("limit", t.limit)
+	req.SetOptionalParam("limit", t.limit)
 	req.SetOptionalParam("fromId", t.fromId)
 	resp, err := t.Do(ctx, req)
 	if err != nil {

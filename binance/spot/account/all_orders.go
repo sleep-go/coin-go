@@ -36,7 +36,7 @@ type allOrdersRequest struct {
 
 type allOrdersResponse struct {
 	Symbol                  string                `json:"symbol"`                  // 交易对
-	OrderId                 int                   `json:"fromId"`                  // 系统的订单ID
+	OrderId                 int                   `json:"orderId"`                 // 系统的订单ID
 	OrderListId             int                   `json:"orderListId"`             // 除非此单是订单列表的一部分, 否则此值为 -1
 	ClientOrderId           string                `json:"clientOrderId"`           // 客户自己设置的ID
 	Price                   string                `json:"price"`                   // 订单价格
