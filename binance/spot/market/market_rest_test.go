@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/sleep-go/coin-go/binance"
+	"github.com/sleep-go/coin-go/binance/spot/enums"
 	"github.com/sleep-go/coin-go/binance/spot/market"
 	"github.com/sleep-go/coin-go/binance/spot/market/ticker"
 	apierrors "github.com/sleep-go/coin-go/pkg/errors"
@@ -141,4 +142,14 @@ func TestReferencePriceCalculationOffline(t *testing.T) {
 			t.Fatalf("got %+v, err %v", got, err)
 		}
 	})
+}
+
+func TestDepthSymbolStatusOffline(t *testing.T) {
+	client, ctx := newPublicMarketStub(t, "/api/v3/depth", url.Values{"symbol": {"BTCUSDT"}, "limit": {"7500"}, "symbolStatus": {"TRADING"}}, 400,
+		`{"code":-1220,"msg":"Symbol does not match status."}`)
+	_, err := market.NewDepthWithOptions(client, "BTCUSDT", market.DepthOptions{Limit: enums.Limit7500, SymbolStatus: "TRADING"}).Call(ctx)
+	var apiErr *apierrors.Error
+	if !errors.As(err, &apiErr) || apiErr.Code != -1220 {
+		t.Fatalf("got %v; want API error -1220", err)
+	}
 }

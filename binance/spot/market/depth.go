@@ -18,8 +18,8 @@ type Depth interface {
 
 type depthRequest struct {
 	*binance.Client
-	symbol string
-	limit  enums.LimitType
+	symbol  string
+	options DepthOptions
 }
 
 type depthResponse struct {
@@ -28,13 +28,21 @@ type depthResponse struct {
 	Asks         [][]string `json:"asks"`
 }
 
+// DepthOptions filters a public Spot order book snapshot.
+type DepthOptions struct {
+	Limit        enums.LimitType // Zero uses Binance's default; the maximum is 7500.
+	SymbolStatus string          // Optional trading status, e.g. TRADING, HALT, or BREAK.
+}
+
 // NewDepth requests the Spot order book. Pass limit 0 to use Binance's default.
 func NewDepth(c *binance.Client, symbol string, limit enums.LimitType) Depth {
-	return &depthRequest{
-		Client: c,
-		symbol: symbol,
-		limit:  limit,
-	}
+	return NewDepthWithOptions(c, symbol, DepthOptions{Limit: limit})
+}
+
+// NewDepthWithOptions requests the Spot order book and supports filtering by
+// trading status. Binance returns error -1220 on a status mismatch.
+func NewDepthWithOptions(c *binance.Client, symbol string, options DepthOptions) Depth {
+	return &depthRequest{Client: c, symbol: symbol, options: options}
 }
 
 // Call fetches the current Spot order book.
@@ -44,7 +52,8 @@ func (d *depthRequest) Call(ctx context.Context) (body *depthResponse, err error
 		Path:   consts.ApiMarketDepth,
 	}
 	req.SetParam("symbol", d.symbol)
-	req.SetOptionalParam("limit", d.limit)
+	req.SetOptionalParam("limit", d.options.Limit)
+	req.SetOptionalParam("symbolStatus", d.options.SymbolStatus)
 	resp, err := d.Do(ctx, req)
 	if err != nil {
 		d.Debugf("response err:%v", err)
@@ -157,12 +166,12 @@ func (d *depthRequest) SetSymbol(symbol string) WsApiDepth {
 }
 
 func (d *depthRequest) SetLimit(limit enums.LimitType) WsApiDepth {
-	d.limit = limit
+	d.options.Limit = limit
 	return d
 }
 func (d *depthRequest) Send(ctx context.Context) (*WsApiDepthResponse, error) {
 	req := &binance.Request{Path: "depth"}
 	req.SetOptionalParam("symbol", d.symbol)
-	req.SetParam("limit", d.limit)
+	req.SetParam("limit", d.options.Limit)
 	return binance.WsApiHandler[*WsApiDepthResponse](ctx, d.Client, req)
 }
