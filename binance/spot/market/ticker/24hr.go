@@ -19,6 +19,7 @@ type Hr24 interface {
 
 type hr24Request struct {
 	*binance.Client
+	options RESTOptions
 	symbols []string
 	_type   enums.TickerType //可接受的参数: FULL or MINI. 如果不提供, 默认值为 FULL
 }
@@ -48,8 +49,14 @@ type hr24Response struct {
 }
 
 func NewHr24(client *binance.Client, symbols []string, _type enums.TickerType) Hr24 {
+	return NewHr24WithOptions(client, symbols, _type, RESTOptions{})
+}
+
+// NewHr24WithOptions queries 24-hour price-change statistics using optional REST filters.
+func NewHr24WithOptions(client *binance.Client, symbols []string, _type enums.TickerType, options RESTOptions) Hr24 {
 	return &hr24Request{
 		Client:  client,
+		options: options,
 		symbols: symbols,
 		_type:   _type,
 	}
@@ -67,6 +74,7 @@ func (hr *hr24Request) Call(ctx context.Context) (body []*hr24Response, err erro
 		req.SetParam("symbols", result)
 	}
 	req.SetParam("type", hr._type.String())
+	req.SetOptionalParam("symbolStatus", hr.options.SymbolStatus)
 	res, err := hr.Do(ctx, req)
 	if err != nil {
 		hr.Debugf("response err:%v", err)

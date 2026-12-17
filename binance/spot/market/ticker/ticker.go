@@ -31,6 +31,7 @@ type Ticker interface {
 }
 type tickerRequest struct {
 	*binance.Client
+	options RESTOptions
 	symbols []string
 	//默认为 1d
 	//windowSize 支持的值:
@@ -61,7 +62,12 @@ type tickerResponse struct {
 }
 
 func NewTicker(client *binance.Client, symbols []string, _type enums.TickerType) Ticker {
-	return &tickerRequest{Client: client, symbols: symbols, _type: _type}
+	return NewTickerWithOptions(client, symbols, _type, RESTOptions{})
+}
+
+// NewTickerWithOptions queries rolling-window price statistics using optional REST filters.
+func NewTickerWithOptions(client *binance.Client, symbols []string, _type enums.TickerType, options RESTOptions) Ticker {
+	return &tickerRequest{Client: client, options: options, symbols: symbols, _type: _type}
 }
 
 func (t *tickerRequest) SetSymbols(symbols []string) *tickerRequest {
@@ -109,8 +115,9 @@ func (t *tickerRequest) Call(ctx context.Context) (body []*tickerResponse, err e
 		result := fmt.Sprintf(`["%s"]`, strings.Join(t.symbols, `","`))
 		req.SetParam("symbols", result)
 	}
-	req.SetParam("windowSize", t.windowSize)
+	req.SetOptionalParam("windowSize", t.windowSize)
 	req.SetParam("type", t._type.String())
+	req.SetOptionalParam("symbolStatus", t.options.SymbolStatus)
 	resp, err := t.Do(ctx, req)
 	if err != nil {
 		t.Debugf("response err:%v", err)
