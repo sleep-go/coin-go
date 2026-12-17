@@ -275,6 +275,7 @@ type PreventedMatch struct {
 
 // OrderListMember describes a Binance order list member.
 type OrderListMember struct {
+	Status        string `json:"status"`
 	Symbol        string `json:"symbol"`
 	OrderID       int64  `json:"orderId"`
 	ClientOrderID string `json:"clientOrderId"`
