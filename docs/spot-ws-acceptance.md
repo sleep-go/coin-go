@@ -1,0 +1,16 @@
+# Spot WebSocket acceptance scope
+
+The capability review uses Binance's published [Spot JSON WebSocket API](https://github.com/binance/binance-spot-api-docs/blob/master/web-socket-api.md) and [Spot WebSocket Streams](https://github.com/binance/binance-spot-api-docs/blob/master/web-socket-streams.md), not the REST inventory.
+
+- Native API wrappers are not exhaustive. The pinned optional Spot adapter exposes typed calls for six current native gaps: `exchangeInfo`, `myFilters`, `order.amend.keepPriority`, `order.amendments`, `orderList.place.opo` and `orderList.place.opoco`. The deprecated OCO name `orderList.place` is distinct from `orderList.place.oco`.
+- `binance/spot/stream` plus the native API client handles session logon and account subscriptions, distinct request/reply and account-event delivery, pong responses, cancellation and terminal shutdown without request replay. Create a new connection after a terminal error; reconcile account/order state before retrying a request whose outcome is unknown.
+- The optional module has separate command and market-stream clients. Loopback contracts exercise its typed JSON server-time reply and two simultaneous combined market subscriptions, including routing numeric-string price data without precision loss. Individual upstream methods and dynamic stream controls are not covered by these representative fixtures. Use native modern user-data subscriptions, not legacy listen-key helpers on the market-stream adapter.
+
+Reproduce the offline checks:
+
+```sh
+go test -race ./binance ./binance/spot/...
+(cd binance/official && go test -race ./spot)
+```
+
+These checks do not use credentials or hit the exchange. Live permissions, real order placement, SBE binary messages and FIX are not part of this acceptance.
