@@ -84,7 +84,7 @@ type cancelReplaceResponse struct {
 		Price                   string `json:"price,omitempty"`
 		OrigQty                 string `json:"origQty,omitempty"`
 		ExecutedQty             string `json:"executedQty,omitempty"`
-		CumulativeQuoteQty      string `json:"cummulativeQuoteQty,omitempty"`
+		CumulativeQuoteQty      string `json:"cumulativeQuoteQty,omitempty"`
 		Status                  string `json:"status,omitempty"`
 		TimeInForce             string `json:"timeInForce,omitempty"`
 		Type                    string `json:"type,omitempty"`
@@ -102,7 +102,7 @@ type cancelReplaceResponse struct {
 		Price                   string   `json:"price,omitempty"`
 		OrigQty                 string   `json:"origQty,omitempty"`
 		ExecutedQty             string   `json:"executedQty,omitempty"`
-		CumulativeQuoteQty      string   `json:"cummulativeQuoteQty,omitempty"`
+		CumulativeQuoteQty      string   `json:"cumulativeQuoteQty,omitempty"`
 		Status                  string   `json:"status,omitempty"`
 		TimeInForce             string   `json:"timeInForce,omitempty"`
 		Type                    string   `json:"type,omitempty"`
@@ -124,7 +124,7 @@ type cancelReplaceResponse struct {
 			Price                   string `json:"price,omitempty"`
 			OrigQty                 string `json:"origQty,omitempty"`
 			ExecutedQty             string `json:"executedQty,omitempty"`
-			CumulativeQuoteQty      string `json:"cummulativeQuoteQty,omitempty"`
+			CumulativeQuoteQty      string `json:"cumulativeQuoteQty,omitempty"`
 			Status                  string `json:"status,omitempty"`
 			TimeInForce             string `json:"timeInForce,omitempty"`
 			Type                    string `json:"type,omitempty"`
@@ -142,7 +142,7 @@ type cancelReplaceResponse struct {
 			Price                   string   `json:"price,omitempty"`
 			OrigQty                 string   `json:"origQty,omitempty"`
 			ExecutedQty             string   `json:"executedQty,omitempty"`
-			CumulativeQuoteQty      string   `json:"cummulativeQuoteQty,omitempty"`
+			CumulativeQuoteQty      string   `json:"cumulativeQuoteQty,omitempty"`
 			Status                  string   `json:"status,omitempty"`
 			TimeInForce             string   `json:"timeInForce,omitempty"`
 			Type                    string   `json:"type,omitempty"`
