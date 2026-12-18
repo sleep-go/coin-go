@@ -3,13 +3,14 @@ package trading_test
 import (
 	"context"
 	"encoding/json"
-	"github.com/gorilla/websocket"
-	"github.com/sleep-go/coin-go/binance"
-	"github.com/sleep-go/coin-go/binance/spot/trading"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/gorilla/websocket"
+	"github.com/sleep-go/coin-go/binance"
+	"github.com/sleep-go/coin-go/binance/spot/trading"
 )
 
 const fillObject = `{"price":"0.0123456789","qty":"0.000001","commission":"0.00000001","commissionAsset":"BNB","tradeId":9007199254740993}`
@@ -28,7 +29,7 @@ func TestRESTRoundTripCancelReplaceFills(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			status := http.StatusOK
-			wire := `{"newOrderResult":"SUCCESS","newOrderResponse":{"orderId":9007199254740994,"fills":` + tc.fills + `}}`
+			wire := `{"newOrderResult":"SUCCESS","cancelResponse":{"cumulativeQuoteQty":"11","cummulativeQuoteQty":"9.00"},"newOrderResponse":{"orderId":9007199254740994,"cumulativeQuoteQty":"1.2500","fills":` + tc.fills + `}}`
 			if tc.partial {
 				status = http.StatusConflict
 				wire = `{"code":-2021,"msg":"partially failed","data":` + wire + `}`
@@ -56,13 +57,13 @@ func TestRESTRoundTripCancelReplaceFills(t *testing.T) {
 			var typed []trading.CancelReplaceFill
 			var legacy []string
 			if tc.partial {
-				if got.Code != -2021 || got.Data == nil || got.Data.NewOrderResult != "SUCCESS" || got.Data.NewOrderResponse.OrderId != 9007199254740994 || got.NewOrderFillDetails != nil {
+				if got.Code != -2021 || got.Data == nil || got.Data.NewOrderResult != "SUCCESS" || got.Data.NewOrderResponse.OrderId != 9007199254740994 || got.Data.CancelResponse == nil || got.Data.CancelResponse.CumulativeQuoteQty != "9.00" || got.Data.NewOrderResponse.CumulativeQuoteQty != "1.2500" || got.NewOrderFillDetails != nil {
 					t.Fatalf("partial result %#v", got)
 				}
 				typed = got.PartialNewOrderFillDetails
 				legacy = got.Data.NewOrderResponse.Fills
 			} else {
-				if got.NewOrderResult != "SUCCESS" || got.NewOrderResponse == nil || got.NewOrderResponse.OrderId != 9007199254740994 || got.PartialNewOrderFillDetails != nil {
+				if got.NewOrderResult != "SUCCESS" || got.NewOrderResponse == nil || got.NewOrderResponse.OrderId != 9007199254740994 || got.CancelResponse == nil || got.CancelResponse.CumulativeQuoteQty != "9.00" || got.NewOrderResponse.CumulativeQuoteQty != "1.2500" || got.PartialNewOrderFillDetails != nil {
 					t.Fatalf("success result %#v", got)
 				}
 				typed = got.NewOrderFillDetails
@@ -83,7 +84,7 @@ func TestRESTRoundTripCancelReplaceFills(t *testing.T) {
 				}
 			}
 			encoded, err := json.Marshal(got)
-			if err != nil || tc.fills != "[]" && !strings.Contains(string(encoded), `"fills":`+tc.fills) || strings.Contains(string(encoded), "FillDetails") {
+			if err != nil || tc.fills != "[]" && !strings.Contains(string(encoded), `"fills":`+tc.fills) || strings.Contains(string(encoded), "FillDetails") || strings.Contains(string(encoded), "cummulativeQuoteQty") || !strings.Contains(string(encoded), `"cumulativeQuoteQty":"1.2500"`) {
 				t.Fatalf("round trip %s; %v", encoded, err)
 			}
 		})
@@ -100,7 +101,7 @@ func TestWSCancelReplaceObjectFills(t *testing.T) {
 		if m.Method != "order.cancelReplace" {
 			t.Errorf("method %q", m.Method)
 		}
-		result := json.RawMessage(`{"newOrderResult":"SUCCESS","newOrderResponse":{"fills":[` + fillObject + `]}}`)
+		result := json.RawMessage(`{"newOrderResult":"SUCCESS","newOrderResponse":{"cummulativeQuoteQty":"0","cumulativeQuoteQty":"3.50","fills":[` + fillObject + `]}}`)
 		if err := ws.WriteJSON(map[string]any{"id": m.ID, "status": 200, "result": result}); err != nil {
 			t.Error(err)
 		}
@@ -108,7 +109,7 @@ func TestWSCancelReplaceObjectFills(t *testing.T) {
 	req := trading.NewWsApiCancelReplace(c)
 	req.SetSymbol("BTCUSDT").SetType("MARKET").SetSide("BUY").SetQuantity("1").SetCancelReplaceMode("ALLOW_FAILURE").SetCancelOrderId(42)
 	got, err := req.Send(ctx)
-	if err != nil || got == nil || got.Result == nil || len(got.Result.NewOrderFillDetails) != 1 || got.Result.NewOrderFillDetails[0].TradeID != 9007199254740993 {
+	if err != nil || got == nil || got.Result == nil || len(got.Result.NewOrderFillDetails) != 1 || got.Result.NewOrderFillDetails[0].TradeID != 9007199254740993 || got.Result.NewOrderResponse == nil || got.Result.NewOrderResponse.CumulativeQuoteQty != "0" {
 		t.Fatalf("WS: %#v; %v", got, err)
 	}
 }

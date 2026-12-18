@@ -18,7 +18,7 @@ var cancelReplaceFillPaths = [2][]string{
 	{"data", "newOrderResponse", "fills"},
 }
 
-func (r *cancelReplaceResponse) UnmarshalJSON(input []byte) error {
+func (r *cancelReplaceResponse) unmarshalCancelReplacePayload(input []byte) error {
 	// Successfully decoded legacy responses retain string fills as before.
 	var legacy cancelReplaceResponseJSON
 	legacyErr := json.Unmarshal(input, &legacy)
