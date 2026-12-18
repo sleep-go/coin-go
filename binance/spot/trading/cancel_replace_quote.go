@@ -18,11 +18,6 @@ func (r *cancelReplaceResponse) UnmarshalJSON(input []byte) error {
 	return r.unmarshalCancelReplacePayload(normalized)
 }
 
-func (r *cancelReplaceResponse) unmarshalCancelReplacePayload(input []byte) error {
-	type responseJSON cancelReplaceResponse
-	return json.Unmarshal(input, (*responseJSON)(r))
-}
-
 func normalizeCancelReplaceQuoteResponse(input []byte) ([]byte, error) {
 	var response map[string]json.RawMessage
 	if err := json.Unmarshal(input, &response); err != nil {
